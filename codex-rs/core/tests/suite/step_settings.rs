@@ -3403,7 +3403,10 @@ async fn patched_thread_preferences_reach_next_same_model_request() -> Result<()
     .await;
     let test = step_settings_test()
         .with_config(|config| {
-            config.features.disable(Feature::StepModelSwitching);
+            config
+                .features
+                .disable(Feature::StepModelSwitching)
+                .expect("disable live model switching");
         })
         .build_with_auto_env(&server)
         .await?;
@@ -3470,6 +3473,11 @@ async fn patched_continue_wakes_once_without_replaying_input() -> Result<()> {
     let responses = mount_sse_sequence(
         &server,
         vec![
+            sse(vec![
+                ev_response_created("before-stop"),
+                ev_function_call("mark", "append_marker", "{}"),
+                ev_completed("before-stop"),
+            ]),
             paused_response("start", "original-tool"),
             paused_response("continued", "new-tool"),
             sse_completed("done"),
@@ -3477,14 +3485,56 @@ async fn patched_continue_wakes_once_without_replaying_input() -> Result<()> {
     )
     .await;
     let test = step_settings_test().build_with_auto_env(&server).await?;
-    let thread = &test.codex;
+    let started = test
+        .thread_manager
+        .start_thread(StartThreadOptions {
+            dynamic_tools: vec![DynamicToolSpec::Function(DynamicToolFunctionSpec {
+                name: "append_marker".into(),
+                description: "Write one byte to a test marker.".into(),
+                input_schema: json!({"type": "object", "properties": {}}),
+                output_schema: None,
+                defer_loading: false,
+            })],
+            ..StartThreadOptions::new(test.config.clone())
+        })
+        .await?;
+    let thread = &started.thread;
     assert!(
         thread
             .continue_interrupted_task("missing".into())
             .await
             .is_err()
     );
-    let pause = start_paused_turn(thread).await?;
+    thread
+        .start_or_steer_turn(TurnInputRequest::user_input(vec![UserInput::Text {
+            text: "pause before continuing".into(),
+            text_elements: vec![],
+        }]))
+        .await?;
+    let call = wait_for_event_match(thread, |event| match event {
+        EventMsg::DynamicToolCallRequest(call) => Some(call.clone()),
+        _ => None,
+    })
+    .await;
+    assert_eq!(call.call_id, "mark");
+    let marker = test.workspace_path("marker");
+    std::fs::write(&marker, b"x")?;
+    thread
+        .submit(Op::DynamicToolResponse {
+            id: call.call_id,
+            response: DynamicToolResponse {
+                success: true,
+                content_items: vec![DynamicToolCallOutputContentItem::InputText {
+                    text: "wrote marker".into(),
+                }],
+            },
+        })
+        .await?;
+    let pause = wait_for_event_match(thread, |event| match event {
+        EventMsg::RequestUserInput(request) => Some(request.clone()),
+        _ => None,
+    })
+    .await;
     let id = pause.turn_id;
     assert!(thread.continue_interrupted_task(id.clone()).await.is_err());
     thread.submit(Op::Interrupt).await?;
@@ -3502,6 +3552,7 @@ async fn patched_continue_wakes_once_without_replaying_input() -> Result<()> {
     ));
     let next = wait_for_event_match(thread, |event| match event {
         EventMsg::RequestUserInput(request) => Some(request.clone()),
+        EventMsg::DynamicToolCallRequest(_) => panic!("replayed the completed marker tool"),
         EventMsg::UserMessage(_) => panic!("continuation created a user message"),
         _ => None,
     })
@@ -3517,8 +3568,15 @@ async fn patched_continue_wakes_once_without_replaying_input() -> Result<()> {
             .is_err()
     );
     let requests = responses.requests();
-    assert_eq!(requests.len(), 3);
-    let body = requests[1].body_json();
+    assert_eq!(requests.len(), 4);
+    assert_eq!(std::fs::read(&marker)?, b"x");
+    assert!(
+        requests[2]
+            .function_call_output("mark")
+            .to_string()
+            .contains("wrote marker")
+    );
+    let body = requests[2].body_json();
     assert_eq!(
         body.to_string().matches("pause before continuing").count(),
         1
