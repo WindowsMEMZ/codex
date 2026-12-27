@@ -417,7 +417,11 @@ fn write_history_line<W: Write>(
     )?;
     queue!(writer, Clear(ClearType::UntilNewLine))?;
     if let Some(strip) = line.source.as_ref().and_then(|s| s.raster.as_ref()) {
-        return strip.write(writer, wrap_width);
+        if line.line.width() <= wrap_width {
+            write_spans(writer, line.line.spans.iter())?;
+            strip.write(writer, wrap_width)?;
+        }
+        return Ok(());
     }
     // Merge line-level style into each span so that ANSI colors reflect
     // line styles (e.g., blockquotes with green fg).

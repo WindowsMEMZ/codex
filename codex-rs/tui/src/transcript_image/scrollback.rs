@@ -67,6 +67,14 @@ fn raster(
         let height = image.cell_height.min(image.pixels.height() - top);
         let strip = image::imageops::crop_imm(&image.pixels, 0, top, image.pixels.width(), height)
             .to_image();
+        // Foot may discard Sixel placements once their cells scroll offscreen.
+        // Paint a matching text thumbnail first so history retains the image.
+        let line = if protocol == ImageProtocol::Sixel {
+            let pixels = image::imageops::thumbnail(&strip, u32::from(image.columns), 2);
+            pixel_row(&pixels, 0)
+        } else {
+            Line::default()
+        };
         let payload = match protocol {
             ImageProtocol::Sixel => {
                 crate::pets::encode_rgba(strip.as_raw(), strip.width(), strip.height()).ok()?
@@ -92,7 +100,7 @@ fn raster(
             columns: image.columns,
             payload,
         }));
-        let mut row = HyperlinkLine::new(Line::default());
+        let mut row = HyperlinkLine::new(line);
         row.source = Some(source);
         lines.push(row);
     }
@@ -165,28 +173,33 @@ fn thumbnail(path: &Path, width: u16) -> Option<Vec<HyperlinkLine>> {
     }
     let preview = ImageFile::at(path)?.read()?;
     let pixels = preview.thumbnail(u32::from(columns), 24).to_rgba8();
+    Some(
+        (0..pixels.height())
+            .step_by(2)
+            .map(|y| HyperlinkLine::new(pixel_row(&pixels, y)))
+            .collect(),
+    )
+}
+
+fn pixel_row(pixels: &image::RgbaImage, y: u32) -> Line<'static> {
     let color = |pixel: &Rgba<u8>| match pixel.0 {
         [_, _, _, 0] => Color::Reset,
         [r, g, b, _] => Color::Rgb(r, g, b),
     };
-    let mut rows = Vec::new();
-    for y in (0..pixels.height()).step_by(2) {
-        let mut spans = vec![Span::raw("  ")];
-        for x in 0..pixels.width() {
-            let top = color(pixels.get_pixel(x, y));
-            let bottom = pixels
-                .get_pixel_checked(x, y + 1)
-                .map_or(Color::Reset, color);
-            let (glyph, style) = match (top, bottom) {
-                (Color::Reset, Color::Reset) => (" ", Style::default()),
-                (Color::Reset, bottom) => ("▄", Style::default().fg(bottom)),
-                (top, bottom) => ("▀", Style::default().fg(top).bg(bottom)),
-            };
-            spans.push(Span::styled(glyph, style));
-        }
-        rows.push(HyperlinkLine::new(Line::from(spans)));
+    let mut spans = vec![Span::raw("  ")];
+    for x in 0..pixels.width() {
+        let top = color(pixels.get_pixel(x, y));
+        let bottom = pixels
+            .get_pixel_checked(x, y + 1)
+            .map_or(Color::Reset, color);
+        let (glyph, style) = match (top, bottom) {
+            (Color::Reset, Color::Reset) => (" ", Style::default()),
+            (Color::Reset, bottom) => ("▄", Style::default().fg(bottom)),
+            (top, bottom) => ("▀", Style::default().fg(top).bg(bottom)),
+        };
+        spans.push(Span::styled(glyph, style));
     }
-    Some(rows)
+    Line::from(spans)
 }
 
 #[cfg(test)]
@@ -209,6 +222,10 @@ mod tests {
             let rows = raster(&file, 80, protocol, Some((8, 16))).unwrap();
             assert_eq!(rows.len(), 2);
             for row in rows {
+                if protocol == ImageProtocol::Sixel {
+                    assert_eq!(row.line.width(), 8);
+                    assert_eq!(row.line.spans[1].style.bg, Some(Color::Rgb(240, 70, 40)));
+                }
                 let strip = row.source.unwrap().raster.unwrap();
                 let mut output = Vec::new();
                 strip.write(&mut output, 4).unwrap();
