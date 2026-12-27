@@ -7,11 +7,11 @@ The fork uses the same release name for a **different commit**. Keep upstream ta
 
 | Patch | Initial commits | Expected behavior |
 | --- | --- | --- |
-| Request settings | `965eb9cc69` | A running regular turn picks up accepted effort and speed changes at its next sampling step. Changing models stays deferred. Switching back picks up pending changes. |
-| Continue | `ad91688378`, `058cb09eae` | The embedded CLI can wake the last explicitly interrupted task after its input is recorded. The new sampling loop inherits history without replaying user input or dispatching old calls. |
+| Request settings | `965eb9cc69`, `c25e261e50` | A running regular turn picks up accepted effort and speed changes at its next sampling step. Changing models stays deferred. Switching back picks up pending changes. |
+| Continue | `ad91688378`, `058cb09eae`, `34388cd825` | The embedded CLI can wake the last explicitly interrupted task after its input is recorded. The new sampling loop inherits history without replaying user input or dispatching old calls. |
 | Scrollback | `fd2805c58d`, `a5050d7bbe` | Local attachments, inspected/generated images and resolved Markdown image markers can produce bounded Kitty or Sixel rows or a truecolor thumbnail. Raw output stays text-only. |
 | Local startup | `a5b49490ae` | Use the patched embedded server for ordinary local chat. Cloud, explicit remote endpoints and agents overview keep upstream routing. |
-| Packaging | `546feb40de`, `4cbe511fe6` | Align local workspace versions with the release manifest. Build only the CLI. Detach upstream signing and publishing from tag pushes. |
+| Packaging | `546feb40de`, `4cbe511fe6`, `564cc3f53c` | Align local workspace versions with the release manifest. Build only the CLI. Detach upstream signing and publishing from tag pushes. |
 
 Set `CODEX_PATCHED_USE_DAEMON=1` to restore upstream daemon discovery. An independently
 installed daemon may lack both core patches. The CLI refuses `/continue` outside its embedded
@@ -47,6 +47,8 @@ The original permission and approval checks still apply.
    cargo build --locked -p codex-cli --bin codex
    cargo test --locked -p codex-core --test all patched_
    cargo test --locked -p codex-core --test all step_settings_snapshots
+   cargo build --locked -p codex-rmcp-client --bin test_stdio_server -p codex-code-mode-host --bin codex-code-mode-host
+   cargo test --locked -p codex-core --test all step_settings -- --test-threads=2
    cargo test --locked -p codex-tui --lib patched_
    cargo test --locked -p codex-tui --lib terminal_capabilities::images
    target/debug/codex --version
