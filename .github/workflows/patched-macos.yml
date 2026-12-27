@@ -14,7 +14,7 @@ concurrency:
 jobs:
   build:
     if: github.repository == 'WindowsMEMZ/codex' && startsWith(github.ref, 'refs/heads/patched/rust-v')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 150
     env:
       CARGO_NET_GIT_FETCH_WITH_CLI: "true"
