@@ -114,6 +114,21 @@ impl super::ThreadView {
 }
 
 impl App {
+    fn append_scrollback_previews(
+        &self,
+        lines: &mut Vec<HyperlinkLine>,
+        cell: &dyn HistoryCell,
+        width: u16,
+    ) {
+        if !lines.is_empty()
+            && self.chat_widget.history_render_mode() == history_cell::HistoryRenderMode::Rich
+            && !self.app_server_target.uses_remote_workspace()
+            && crate::projectless::has_only_local_environments(&self.environment_manager)
+        {
+            crate::transcript_image::scrollback::append(lines, cell, width);
+        }
+    }
+
     pub(super) fn insert_history_cell_lines(
         &mut self,
         tui: &mut tui::Tui,
@@ -124,7 +139,8 @@ impl App {
             tui.frame_requester().schedule_frame();
             return;
         }
-        let display = self.display_lines_for_history_insert(cell, width);
+        let mut display = self.display_lines_for_history_insert(cell, width);
+        self.append_scrollback_previews(&mut display, cell, width);
         self.insert_rendered_history_lines(tui, display);
     }
 
@@ -232,7 +248,8 @@ impl App {
             return;
         }
 
-        let display = self.display_lines_for_history_insert(cell, width);
+        let mut display = self.display_lines_for_history_insert(cell, width);
+        self.append_scrollback_previews(&mut display, cell, width);
 
         if display.is_empty() {
             tui.frame_requester().schedule_frame();
@@ -658,7 +675,8 @@ impl App {
         while start > 0 {
             start -= 1;
             let cell = self.transcript_cells[start].clone();
-            let lines = cell.scrollback_lines(width, self.chat_widget.history_render_mode());
+            let mut lines = cell.scrollback_lines(width, self.chat_widget.history_render_mode());
+            self.append_scrollback_previews(&mut lines, cell.as_ref(), width);
             rendered_rows += lines.len();
             cell_displays.push_front(ReflowCellDisplay {
                 lines,

@@ -7,6 +7,7 @@
 pub(crate) mod background;
 pub(crate) mod composer;
 pub(crate) mod local;
+pub(crate) mod scrollback;
 
 use std::io::Write;
 use std::sync::Arc;
