@@ -123,6 +123,9 @@ impl App {
         if !lines.is_empty()
             && self.chat_widget.history_render_mode() == history_cell::HistoryRenderMode::Rich
             && !self.app_server_target.uses_remote_workspace()
+            && self.pending_thread_switch_resets == 0
+            && self.chat_widget.has_preview_workspace()
+            && !self.reconnect.offline
             && crate::projectless::has_only_local_environments(&self.environment_manager)
         {
             crate::transcript_image::scrollback::append(lines, cell, width);

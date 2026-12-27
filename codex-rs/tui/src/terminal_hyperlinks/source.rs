@@ -23,6 +23,7 @@ pub(crate) enum LineWrapPolicy {
 /// the fragment, so selection never has to infer whether a gutter belongs to the source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct LogicalLineSource {
+    pub(crate) raster: Option<Arc<crate::transcript_image::scrollback::Strip>>,
     pub(crate) text: Arc<str>,
     pub(crate) message: bool,
     /// Resolve assistant Markdown foregrounds at paint time, even in a pinned transcript.
@@ -55,6 +56,7 @@ impl LogicalLineSource {
     pub(crate) fn new(text: String) -> Self {
         let end = text.len();
         Self {
+            raster: None,
             text: text.into(),
             message: false,
             markdown_reply: false,
@@ -121,6 +123,7 @@ impl LogicalLineSource {
         let start = displayed.start.clamp(source_start, source_end);
         let end = displayed.end.clamp(source_start, source_end);
         Self {
+            raster: None,
             text: Arc::clone(&self.text),
             message: self.message,
             markdown_reply: self.markdown_reply,

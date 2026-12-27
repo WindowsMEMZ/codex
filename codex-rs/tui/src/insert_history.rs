@@ -278,7 +278,11 @@ pub(crate) fn wrap_history_hyperlink_lines(
         _ => None,
     };
     for line in lines {
-        if wrap_policy == HistoryLineWrapPolicy::Terminal
+        if line
+            .source
+            .as_ref()
+            .is_some_and(|source| source.raster.is_some())
+            || wrap_policy == HistoryLineWrapPolicy::Terminal
             || (cap.is_none()
                 && line_contains_url_like(&line.line)
                 && !line_has_mixed_url_and_non_url_tokens(&line.line))
@@ -412,6 +416,9 @@ fn write_history_line<W: Write>(
         ))
     )?;
     queue!(writer, Clear(ClearType::UntilNewLine))?;
+    if let Some(strip) = line.source.as_ref().and_then(|s| s.raster.as_ref()) {
+        return strip.write(writer, wrap_width);
+    }
     // Merge line-level style into each span so that ANSI colors reflect
     // line styles (e.g., blockquotes with green fg).
     let merged_spans: Vec<Span> = line

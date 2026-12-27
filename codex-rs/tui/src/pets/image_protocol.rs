@@ -63,6 +63,8 @@ pub fn kitty_delete_image(image_id: u32) -> String {
 
 #[derive(Clone, Copy)]
 pub(crate) enum KittyPlacement {
+    /// Terminal-owned, anonymous placement that scrolls independently of the TUI.
+    Scrollback,
     Cursor(u32),
     Virtual(u32),
 }
@@ -160,6 +162,7 @@ pub fn kitty_transmit_png_file_with_id(
 
 fn kitty_image_id_arg(placement: KittyPlacement) -> String {
     match placement {
+        KittyPlacement::Scrollback => String::new(),
         KittyPlacement::Cursor(id) => format!(",i={id}"),
         KittyPlacement::Virtual(id) => format!(",i={id},U=1"),
     }

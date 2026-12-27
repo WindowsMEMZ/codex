@@ -2,19 +2,102 @@
 //! and reflow. The two halves of a cell approximate square source pixels.
 //! No source bytes or file names are emitted as terminal control sequences.
 
+use super::PreparedImage;
+use super::PreviewKind;
 use super::local::ImageFile;
 use crate::history_cell::HistoryCell;
 use crate::history_cell::UserHistoryCell;
+use crate::pets::ImageProtocol;
+use crate::pets::KittyPlacement;
 use crate::terminal_hyperlinks::HyperlinkLine;
+use crate::terminal_hyperlinks::LogicalLineSource;
 use codex_terminal_detection::StdoutColorLevel;
+use crossterm::cursor::MoveToColumn;
+use crossterm::cursor::RestorePosition;
+use crossterm::cursor::SavePosition;
+use crossterm::queue;
 use image::Rgba;
 use ratatui::style::Color;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use std::io::IsTerminal;
+use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Scrollback is written one row at a time at the bottom of the scroll
+/// region. A multi-row placement there would overwrite the composer. Slicing
+/// also lets a row-capped replay retain the bottom portion of a thumbnail.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Strip {
+    columns: u16,
+    payload: Vec<u8>,
+}
+
+impl Strip {
+    pub(crate) fn write(&self, writer: &mut impl Write, width: usize) -> std::io::Result<()> {
+        if usize::from(self.columns) + 2 > width {
+            return Ok(());
+        }
+        queue!(writer, SavePosition, MoveToColumn(2))?;
+        writer.write_all(&self.payload)?;
+        queue!(writer, RestorePosition)
+    }
+}
+
+fn raster(
+    file: &ImageFile,
+    width: u16,
+    protocol: ImageProtocol,
+    cells: Option<(u32, u32)>,
+) -> Option<Vec<HyperlinkLine>> {
+    let image = PreparedImage::load_for_cells(
+        file,
+        width.checked_sub(2)?,
+        protocol,
+        PreviewKind::Inspected,
+        cells,
+    )?
+    .image;
+    let mut lines = Vec::new();
+    for y in 0..u32::from(image.rows) {
+        let top = y * image.cell_height;
+        let height = image.cell_height.min(image.pixels.height() - top);
+        let strip = image::imageops::crop_imm(&image.pixels, 0, top, image.pixels.width(), height)
+            .to_image();
+        let payload = match protocol {
+            ImageProtocol::Sixel => {
+                crate::pets::encode_rgba(strip.as_raw(), strip.width(), strip.height()).ok()?
+            }
+            ImageProtocol::Kitty => {
+                let mut png = std::io::Cursor::new(Vec::new());
+                image::DynamicImage::ImageRgba8(strip)
+                    .write_to(&mut png, image::ImageFormat::Png)
+                    .ok()?;
+                crate::pets::kitty_transmit_png_bytes(
+                    png.get_ref(),
+                    image.columns,
+                    1,
+                    KittyPlacement::Scrollback,
+                )
+                .ok()?
+                .into_bytes()
+            }
+            ImageProtocol::KittyLocalFile => return None,
+        };
+        let mut source = LogicalLineSource::new(String::new());
+        source.raster = Some(Arc::new(Strip {
+            columns: image.columns,
+            payload,
+        }));
+        let mut row = HyperlinkLine::new(Line::default());
+        row.source = Some(source);
+        lines.push(row);
+    }
+    Some(lines)
+}
 
 fn supported(tty: bool, level: StdoutColorLevel) -> bool {
     tty && level == StdoutColorLevel::TrueColor
@@ -22,10 +105,7 @@ fn supported(tty: bool, level: StdoutColorLevel) -> bool {
 
 pub(crate) fn append(lines: &mut Vec<HyperlinkLine>, cell: &dyn HistoryCell, width: u16) {
     if width < 4
-        || !supported(
-            std::io::stdout().is_terminal(),
-            codex_terminal_detection::terminal_color_level(),
-        )
+        || !std::io::stdout().is_terminal()
         || crate::terminal_capabilities::interactive_terminal_warning().is_some()
     {
         return;
@@ -54,8 +134,25 @@ pub(crate) fn append(lines: &mut Vec<HyperlinkLine>, cell: &dyn HistoryCell, wid
             }
         }
     }
+    if paths.is_empty() {
+        return;
+    }
+    let protocol = crate::pets::detect_pet_image_support().protocol();
+    let cells = crate::tui::image_cells::terminal_cell_size();
     for path in paths {
-        if let Some(rows) = thumbnail(&path, width) {
+        if !path.is_absolute() {
+            continue;
+        }
+        if let Some(protocol @ (ImageProtocol::Kitty | ImageProtocol::Sixel)) = protocol
+            && let Some(file) = ImageFile::at(&path)
+            && let Some(rows) = raster(&file, width, protocol, cells)
+        {
+            lines.extend(rows);
+        } else if supported(
+            std::io::stdout().is_terminal(),
+            codex_terminal_detection::terminal_color_level(),
+        ) && let Some(rows) = thumbnail(&path, width)
+        {
             lines.extend(rows);
         }
     }
@@ -95,6 +192,39 @@ fn thumbnail(path: &Path, width: u16) -> Option<Vec<HyperlinkLine>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn patched_scrollback_emits_one_cursor_neutral_strip_per_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("image.png");
+        image::RgbaImage::from_pixel(48, 32, Rgba([240, 70, 40, 255]))
+            .save(&path)
+            .unwrap();
+        let file = ImageFile::at(&path).unwrap();
+        assert!(raster(&file, 80, ImageProtocol::Sixel, None).is_none());
+        for (protocol, header) in [
+            (ImageProtocol::Kitty, "\x1b_Ga=T"),
+            (ImageProtocol::Sixel, "\x1bP9;1;0q"),
+        ] {
+            let rows = raster(&file, 80, protocol, Some((8, 16))).unwrap();
+            assert_eq!(rows.len(), 2);
+            for row in rows {
+                let strip = row.source.unwrap().raster.unwrap();
+                let mut output = Vec::new();
+                strip.write(&mut output, 4).unwrap();
+                assert!(output.is_empty());
+                strip.write(&mut output, 80).unwrap();
+                let output = String::from_utf8(output).unwrap();
+                assert!(output.contains(header));
+                assert!(!output.contains("image.png"));
+                assert!(!output.contains('\n'));
+                if protocol == ImageProtocol::Kitty {
+                    assert!(output.contains("r=1"));
+                    assert!(!output.contains(",i="));
+                }
+            }
+        }
+    }
 
     #[test]
     fn patched_scrollback_requires_color_terminal_and_bounded_local_image() {
