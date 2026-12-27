@@ -229,6 +229,9 @@ pub(crate) trait SessionTask: Send + Sync + 'static {
     ) -> impl std::future::Future<Output = SessionTaskResult> + Send;
 }
 
+/// Request-local marker. Only a direct user interrupt can authorize an empty wake.
+struct UserInterrupt;
+
 impl Session {
     pub async fn spawn_task<T: SessionTask>(
         self: &Arc<Self>,
@@ -583,6 +586,11 @@ impl Session {
         let session = Arc::clone(self);
         async move {
             let had_active_turn = turn.is_some();
+            if let Some(task) = turn.as_ref().and_then(|turn| turn.task.as_ref())
+                && task.is_recovery_candidate()
+            {
+                task.turn_context.extension_data.insert(UserInterrupt);
+            }
             session
                 .abort_taken_tasks(turn, TurnAbortReason::Interrupted)
                 .await;
@@ -1330,6 +1338,16 @@ impl Session {
             duration_ms,
         });
         self.finish_turn_diff(&task.turn_context, &event).await;
+        // All tool futures have drained. Publish eligibility before the client
+        // observes TurnAborted, never for a policy stop or an unrecorded input.
+        if task
+            .turn_context
+            .extension_data
+            .get::<UserInterrupt>()
+            .is_some()
+        {
+            self.remember_interrupted_task(sub_id).await;
+        }
         self.send_event(task.turn_context.as_ref(), event).await;
         // Regular items were flushed before this terminal event was appended; buffering
         // thread writers may not flush it without another explicit barrier.

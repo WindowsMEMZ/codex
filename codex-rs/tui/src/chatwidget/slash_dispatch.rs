@@ -428,6 +428,13 @@ impl ChatWidget {
                 const INIT_PROMPT: &str = include_str!("../../assets/prompt_for_init_command.md");
                 self.submit_user_message(INIT_PROMPT.to_string().into());
             }
+            SlashCommand::Continue => {
+                if let Some(turn_id) = self.turn_lifecycle.last_turn_id.clone() {
+                    self.submit_op(AppCommand::Continue { turn_id });
+                } else {
+                    self.add_info_message("No interrupted request to continue.".into(), None);
+                }
+            }
             SlashCommand::Compact => {
                 if self.blocks_direct_input {
                     self.add_error_message(PARENT_OWNED_INPUT_MESSAGE.to_string());
@@ -1496,6 +1503,7 @@ impl ChatWidget {
             | SlashCommand::Resume
             | SlashCommand::Fork
             | SlashCommand::Init
+            | SlashCommand::Continue
             | SlashCommand::Compact
             | SlashCommand::Review
             | SlashCommand::Model

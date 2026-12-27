@@ -3463,3 +3463,74 @@ async fn patched_thread_preferences_reach_next_same_model_request() -> Result<()
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn patched_continue_wakes_once_without_replaying_input() -> Result<()> {
+    let server = start_mock_server().await;
+    let responses = mount_sse_sequence(
+        &server,
+        vec![
+            paused_response("start", "original-tool"),
+            paused_response("continued", "new-tool"),
+            sse_completed("done"),
+        ],
+    )
+    .await;
+    let test = step_settings_test().build_with_auto_env(&server).await?;
+    let thread = &test.codex;
+    assert!(
+        thread
+            .continue_interrupted_task("missing".into())
+            .await
+            .is_err()
+    );
+    let pause = start_paused_turn(thread).await?;
+    let id = pause.turn_id;
+    assert!(thread.continue_interrupted_task(id.clone()).await.is_err());
+    thread.submit(Op::Interrupt).await?;
+    wait_for_event(thread, |event| matches!(event, EventMsg::TurnAborted(_))).await;
+    assert!(
+        thread
+            .continue_interrupted_task("wrong".into())
+            .await
+            .is_err()
+    );
+    let result = thread.continue_interrupted_task(id.clone()).await?;
+    assert!(matches!(
+        result,
+        codex_core::TurnInputSubmission::Started { .. }
+    ));
+    let next = wait_for_event_match(thread, |event| match event {
+        EventMsg::RequestUserInput(request) => Some(request.clone()),
+        EventMsg::UserMessage(_) => panic!("continuation created a user message"),
+        _ => None,
+    })
+    .await;
+    assert_eq!(next.call_id, "new-tool");
+    answer_paused_turn(thread, &next).await?;
+    wait_for_event(thread, |event| matches!(event, EventMsg::TurnComplete(_))).await;
+    assert!(thread.continue_interrupted_task(id).await.is_err());
+    assert!(
+        thread
+            .continue_interrupted_task(next.turn_id)
+            .await
+            .is_err()
+    );
+    let requests = responses.requests();
+    assert_eq!(requests.len(), 3);
+    let body = requests[1].body_json();
+    assert_eq!(
+        body.to_string().matches("pause before continuing").count(),
+        1
+    );
+    assert_eq!(
+        body["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["type"] == "function_call" && item["call_id"] == "original-tool")
+            .count(),
+        1
+    );
+    Ok(())
+}

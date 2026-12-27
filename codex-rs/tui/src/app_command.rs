@@ -178,6 +178,9 @@ pub(crate) enum AppCommand {
         cwd: PathUri,
         force_reload: bool,
     },
+    Continue {
+        turn_id: String,
+    },
     Compact,
     SetThreadName {
         name: String,

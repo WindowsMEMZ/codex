@@ -780,6 +780,18 @@ impl CodexThread {
             .await
     }
 
+    /// Wake the last explicitly interrupted regular task without resubmitting
+    /// its input or any tool call. Admission rechecks the ID under the turn lock.
+    pub async fn continue_interrupted_task(&self, id: String) -> CodexResult<TurnInputSubmission> {
+        if !self.session.can_continue_interrupted_task(&id).await {
+            return Err(CodexErr::InvalidRequest(
+                "No interrupted request is available to continue in this session.".into(),
+            ));
+        }
+        self.continue_turn_if_idle(TurnInputRequest::user_input(Vec::new()), id)
+            .await
+    }
+
     /// Starts a new internal continuation turn when idle, including in Plan mode.
     /// Rejects if a newer task has started, even if it has already finished.
     /// Supply an internal response item, or empty input to wake on a result already

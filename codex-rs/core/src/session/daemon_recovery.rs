@@ -24,6 +24,19 @@ impl RunningTask {
 }
 
 impl Session {
+    pub(crate) async fn remember_interrupted_task(&self, id: String) {
+        let mut state = self.state.lock().await;
+        if state.last_started_turn_id.as_ref() == Some(&id) {
+            state.continuable_turn_id = Some(id);
+        }
+    }
+
+    pub(crate) async fn can_continue_interrupted_task(&self, id: &str) -> bool {
+        let state = self.state.lock().await;
+        state.last_started_turn_id.as_deref() == Some(id)
+            && state.continuable_turn_id.as_deref() == Some(id)
+    }
+
     pub(crate) async fn recovered_turn_start_options(
         &self,
         turn_id: &str,

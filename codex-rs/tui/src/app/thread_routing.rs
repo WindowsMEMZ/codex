@@ -939,6 +939,16 @@ impl App {
                 );
                 Ok(true)
             }
+            AppCommand::Continue { turn_id } => {
+                if let Err(error) = app_server
+                    .continue_interrupted(thread_id, turn_id.clone())
+                    .await
+                {
+                    self.chat_widget
+                        .add_error_message(format!("Cannot continue: {error:#}"));
+                }
+                Ok(true)
+            }
             AppCommand::Compact => {
                 app_server.thread_compact_start(thread_id).await?;
                 Ok(true)

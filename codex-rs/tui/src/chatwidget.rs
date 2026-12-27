@@ -2045,7 +2045,10 @@ impl ChatWidget {
         if self.blocks_direct_input
             && matches!(
                 &op,
-                AppCommand::UserTurn { .. } | AppCommand::Review { .. } | AppCommand::Compact
+                AppCommand::UserTurn { .. }
+                    | AppCommand::Review { .. }
+                    | AppCommand::Continue { .. }
+                    | AppCommand::Compact
             )
         {
             self.add_error_message(if let Some(reason) = self.read_only_thread {

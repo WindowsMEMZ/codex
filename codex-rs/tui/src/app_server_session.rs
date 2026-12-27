@@ -2492,6 +2492,30 @@ impl AppServerSession {
             .wrap_err("turn/start failed in TUI")
     }
 
+    pub(crate) async fn continue_interrupted(
+        &mut self,
+        thread_id: ThreadId,
+        turn_id: String,
+    ) -> Result<()> {
+        if !self.uses_embedded_app_server() {
+            color_eyre::eyre::bail!("/continue requires the local embedded server");
+        }
+        let request_id = self.next_request_id();
+        let _: TurnStartResponse = self
+            .request_handle
+            .request_typed(ClientRequest::TurnStart {
+                request_id,
+                params: TurnStartParams {
+                    thread_id: thread_id.to_string(),
+                    turn_trigger: Some("codex-tui-continue".into()),
+                    parent_turn_id: Some(turn_id),
+                    ..Default::default()
+                },
+            })
+            .await?;
+        Ok(())
+    }
+
     pub(crate) async fn turn_interrupt(
         &mut self,
         thread_id: ThreadId,

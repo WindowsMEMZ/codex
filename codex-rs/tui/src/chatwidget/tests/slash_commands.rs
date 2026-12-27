@@ -4639,3 +4639,21 @@ async fn owned_copy_guard_defers_queued_input_until_released() {
         assert!(chat.input_queue.queued_user_messages.is_empty());
     }
 }
+
+#[tokio::test]
+async fn patched_continue_dispatches_only_a_wake() {
+    let (mut chat, _events, mut operations) = make_chatwidget_manual(None).await;
+    chat.thread_id = Some(ThreadId::new());
+    submit_composer_text(&mut chat, "/continue");
+    assert!(operations.try_recv().is_err());
+    chat.turn_lifecycle.last_turn_id = Some("prior".into());
+    submit_composer_text(&mut chat, "/continue");
+    assert_eq!(
+        operations.try_recv().unwrap(),
+        Op::Continue {
+            turn_id: "prior".into()
+        }
+    );
+    assert!(operations.try_recv().is_err());
+    assert!(!SlashCommand::Continue.available_during_task());
+}

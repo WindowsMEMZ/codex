@@ -38,6 +38,7 @@ pub enum SlashCommand {
     Worktree,
     App,
     Init,
+    Continue,
     Compact,
     Config,
     Recap,
@@ -100,6 +101,7 @@ impl SlashCommand {
             SlashCommand::Feedback => "send logs to maintainers or save a ZIP",
             SlashCommand::New => "start a new chat during a conversation",
             SlashCommand::Init => "create an AGENTS.md file with instructions for Codex",
+            SlashCommand::Continue => "continue the last interrupted request in this session",
             SlashCommand::Compact => "summarize conversation to prevent hitting the context limit",
             SlashCommand::Recap => "summarize the current conversation now",
             SlashCommand::Review => "review my current changes and find issues",
@@ -274,6 +276,7 @@ impl SlashCommand {
             | SlashCommand::Fork
             | SlashCommand::Worktree
             | SlashCommand::Init
+            | SlashCommand::Continue
             | SlashCommand::Compact
             | SlashCommand::Recap
             | SlashCommand::Export

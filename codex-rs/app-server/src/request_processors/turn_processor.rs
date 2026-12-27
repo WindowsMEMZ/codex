@@ -694,6 +694,40 @@ impl TurnRequestProcessor {
             .check_thread_model_provider(thread.config().await.as_ref())
             .await
             .map_err(|error| config_load_error(&error))?;
+        // This local CLI wake carries no input, overrides or authorization.
+        // Keep the normal direct-input and provider checks above.
+        if params.turn_trigger.as_deref() == Some("codex-tui-continue") {
+            let Some(id) = params.parent_turn_id.clone() else {
+                return Err(invalid_request("Missing interrupted turn ID"));
+            };
+            let expected = TurnStartParams {
+                thread_id: params.thread_id.clone(),
+                turn_trigger: params.turn_trigger.clone(),
+                parent_turn_id: Some(id.clone()),
+                ..Default::default()
+            };
+            if params != expected {
+                return Err(invalid_request(
+                    "Continuation cannot include input or overrides",
+                ));
+            }
+            let result = thread
+                .continue_interrupted_task(id)
+                .await
+                .map_err(|error| invalid_request(error.to_string()))?;
+            let TurnInputSubmission::Started {
+                turn_id,
+                root_turn_id,
+            } = result
+            else {
+                return Err(invalid_request(
+                    "The interrupted request is no longer idle or current.",
+                ));
+            };
+            return self
+                .started_turn_response(&request_id, turn_id, root_turn_id)
+                .await;
+        }
         if let Some(tool_output) = &params.tool_output {
             if !params.input.is_empty() {
                 return Err(invalid_request(
@@ -909,8 +943,18 @@ impl TurnRequestProcessor {
             }
         }
 
+        self.started_turn_response(&request_id, turn_id, root_turn_id)
+            .await
+    }
+
+    async fn started_turn_response(
+        &self,
+        request_id: &ConnectionRequestId,
+        turn_id: String,
+        root_turn_id: String,
+    ) -> Result<TurnStartResponse, JSONRPCErrorError> {
         self.outgoing
-            .record_request_turn_id(&request_id, &turn_id)
+            .record_request_turn_id(request_id, &turn_id)
             .await;
         let turn = Turn {
             id: turn_id,

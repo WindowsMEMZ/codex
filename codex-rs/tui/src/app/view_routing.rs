@@ -409,6 +409,7 @@ impl ThreadView {
                 | AppCommand::OverrideTurnContext { .. }
                 | AppCommand::ReloadUserConfig
                 | AppCommand::CleanBackgroundTerminals
+                | AppCommand::Continue { .. }
                 | AppCommand::Compact
                 | AppCommand::SetThreadName { .. }
                 | AppCommand::Review { .. },
