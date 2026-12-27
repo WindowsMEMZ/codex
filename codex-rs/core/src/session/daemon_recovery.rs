@@ -12,7 +12,7 @@ pub(super) struct RecordedTurnInput;
 
 impl RunningTask {
     /// A flush can capture this turn's startup input even while later mail is in flight.
-    pub(super) fn is_recovery_candidate(&self) -> bool {
+    pub(crate) fn is_recovery_candidate(&self) -> bool {
         self.kind == TaskKind::Regular
             && !self.cancellation_token.is_cancelled()
             && self
