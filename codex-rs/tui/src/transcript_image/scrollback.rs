@@ -145,7 +145,7 @@ pub(crate) fn append(lines: &mut Vec<HyperlinkLine>, cell: &dyn HistoryCell, wid
     if paths.is_empty() {
         return;
     }
-    let protocol = crate::pets::detect_pet_image_support().protocol();
+    let protocol = crate::terminal_capabilities::images::detect_pet_image_support().protocol();
     let cells = crate::tui::image_cells::terminal_cell_size();
     for path in paths {
         if !path.is_absolute() {
