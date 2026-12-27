@@ -1,0 +1,54 @@
+name: Patched macOS arm64 CLI
+on:
+  push:
+    branches: ["patched/rust-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: patched-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'WindowsMEMZ/codex' && startsWith(github.ref, 'refs/heads/patched/rust-v')
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      STABLE_GIT_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check native runner
+        run: test "$(uname -m)" = arm64
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: aarch64-apple-darwin
+      - run: python3 .github/scripts/prebuilt_v8_source.py
+      - name: Compile and smoke test the CLI
+        working-directory: codex-rs
+        run: |
+          set -euo pipefail
+          rustc -Vv
+          cargo build --release --locked --target aarch64-apple-darwin -p codex-cli --bin codex
+          bin=codex-aarch64-apple-darwin
+          cp target/aarch64-apple-darwin/release/codex "$bin"
+          test "$(lipo -archs "$bin")" = arm64
+          codesign --verify --verbose "$bin"
+          ./"$bin" --version | grep -F "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          ./"$bin" --help > /dev/null
+          shasum -a 256 "$bin" > "$bin.sha256"
+          shasum -a 256 -c "$bin.sha256"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: codex-arm64-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            codex-rs/codex-aarch64-apple-darwin
+            codex-rs/codex-aarch64-apple-darwin.sha256
