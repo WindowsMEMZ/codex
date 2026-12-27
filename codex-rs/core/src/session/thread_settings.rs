@@ -90,8 +90,57 @@ pub(super) async fn update(
     updates.persist_effort = updates.step_settings.effort.is_some()
         || updates.step_settings.collaboration_mode.is_some();
     updates.host_acceptance_in_reply = reply_requested;
+    let update_effort = updates.persist_effort || updates.step_settings.model.is_some();
+    let update_tier = updates.step_settings.service_tier.is_some()
+        || updates.step_settings.model.is_some()
+        || updates.step_settings.collaboration_mode.is_some();
     let commit = session.update_settings(updates).await?;
     let active_turn = session.active_turn.lock().await;
+    // Match the committed choice against the running model, not the previous
+    // thread default. Switching back also picks up changes made while away.
+    if (update_effort || update_tier)
+        && let Some(task) = active_turn.as_ref().and_then(|active| active.task.as_ref())
+        && task.kind == crate::state::TaskKind::Regular
+        && !task.cancellation_token.is_cancelled()
+    {
+        let turn = &task.turn_context;
+        let current = turn.next_step_settings.load_full();
+        let defaults = &commit.configuration.step_settings;
+        if defaults.collaboration_mode.model() == current.selected_collaboration_mode().model() {
+            let mut selected = current.selected().clone();
+            if update_effort {
+                selected
+                    .collaboration_mode
+                    .settings
+                    .reasoning_effort
+                    .clone_from(&defaults.collaboration_mode.settings.reasoning_effort);
+            }
+            if update_tier && crate::agent::host::service_tier_override_rejection(session).is_none()
+            {
+                selected.service_tier.clone_from(&defaults.service_tier);
+            }
+            if &selected != current.selected() {
+                let mut next = super::step_settings::ResolvedStepSettings::new(
+                    Arc::new(selected),
+                    Arc::clone(&current.model_info),
+                    &session.features,
+                );
+                next.mcp_approvals_reviewer_override = current.mcp_approvals_reviewer_override;
+                let state = session.state.lock().await;
+                if session
+                    .validate_active_step_settings(
+                        turn,
+                        &next,
+                        &state.session_configuration,
+                        &session.services.turn_environments.selections(),
+                    )
+                    .is_ok()
+                {
+                    turn.next_step_settings.store(Arc::new(next));
+                }
+            }
+        }
+    }
     // A registered running task retains its lineage so it can be recovered after a daemon
     // restart. Reservations and finishing turns have no interrupted work to continue.
     if active_turn

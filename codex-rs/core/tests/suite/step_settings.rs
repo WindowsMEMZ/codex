@@ -3386,3 +3386,80 @@ async fn captured_step_controls_mcp_resource_output() -> Result<()> {
 
 #[path = "step_settings_compaction.rs"]
 mod compaction;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn patched_thread_preferences_reach_next_same_model_request() -> Result<()> {
+    let server = start_mock_server().await;
+    let responses = mount_sse_sequence(
+        &server,
+        vec![
+            paused_response("resp-1", "pause-1"),
+            paused_response("resp-2", "pause-2"),
+            paused_response("resp-3", "pause-3"),
+            paused_response("resp-4", "pause-4"),
+            sse_completed("resp-5"),
+        ],
+    )
+    .await;
+    let test = step_settings_test()
+        .with_config(|config| {
+            config.features.disable(Feature::StepModelSwitching);
+        })
+        .build_with_auto_env(&server)
+        .await?;
+    let mut pause = start_paused_turn(&test.codex).await?;
+    let turn_id = pause.turn_id.clone();
+    for (index, change) in [
+        ThreadSettingsOverrides {
+            effort: Some(Some(ReasoningEffort::High)),
+            ..Default::default()
+        },
+        ThreadSettingsOverrides {
+            service_tier: Some(Some("priority".into())),
+            ..Default::default()
+        },
+        ThreadSettingsOverrides {
+            model: Some(MODEL_B.into()),
+            effort: Some(Some(ReasoningEffort::Low)),
+            service_tier: Some(None),
+            ..Default::default()
+        },
+        ThreadSettingsOverrides {
+            model: Some(MODEL_A.into()),
+            ..Default::default()
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        core_test_support::submit_thread_settings(&test.codex, change).await?;
+        answer_paused_turn(&test.codex, &pause).await?;
+        if index < 3 {
+            pause = wait_for_event_match(&test.codex, |event| match event {
+                EventMsg::RequestUserInput(request) => Some(request.clone()),
+                _ => None,
+            })
+            .await;
+        }
+    }
+    wait_for_event(&test.codex, |event| {
+        matches!(event, EventMsg::TurnComplete(_))
+    })
+    .await;
+    let requests = responses.requests();
+    assert_eq!(requests.len(), 5);
+    for (request, (effort, tier)) in requests.iter().zip([
+        ("low", Value::Null),
+        ("high", Value::Null),
+        ("high", json!("priority")),
+        ("high", json!("priority")),
+        ("low", json!("default")),
+    ]) {
+        assert_eq!(request_turn_id(request), turn_id);
+        let body = request.body_json();
+        assert_eq!(body["model"], MODEL_A);
+        assert_eq!(body["reasoning"]["effort"], effort);
+        assert_eq!(body["service_tier"], tier);
+    }
+    Ok(())
+}
