@@ -43,6 +43,7 @@ The original permission and approval checks still apply.
    checkout. Both the source and release checksums must match. From `codex-rs` run
 
    ```sh
+   export RUST_MIN_STACK=33554432
    cargo build --locked -p codex-cli --bin codex
    cargo test --locked -p codex-core --test all patched_
    cargo test --locked -p codex-core --test all step_settings_snapshots

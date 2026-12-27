@@ -3456,7 +3456,7 @@ async fn patched_thread_preferences_reach_next_same_model_request() -> Result<()
         ("high", Value::Null),
         ("high", json!("priority")),
         ("high", json!("priority")),
-        ("low", json!("default")),
+        ("low", Value::Null), // The wire format omits the standard tier.
     ]) {
         assert_eq!(request_turn_id(request), turn_id);
         let body = request.body_json();
