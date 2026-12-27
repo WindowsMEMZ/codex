@@ -78,6 +78,18 @@ pub(super) async fn run_main_inner(
             "--include-non-interactive is not supported with --cloud",
         ));
     }
+    // A separately installed daemon can share the release version while
+    // lacking this fork's continuation and request settings implementation.
+    // Use the bundled server for ordinary local chat, preserving explicit
+    // backend choices and the daemon-dependent agents overview.
+    if explicit_remote_endpoint.is_none()
+        && !cli.cloud.enabled
+        && !cli.agents_overview
+        && std::env::var_os("CODEX_PATCHED_USE_DAEMON").as_deref()
+            != Some(std::ffi::OsStr::new("1"))
+    {
+        cli.no_daemon = true;
+    }
     if cli.no_daemon && explicit_remote_endpoint.is_some() {
         return Err(std::io::Error::other(
             "--no-daemon cannot be used with --remote.",
