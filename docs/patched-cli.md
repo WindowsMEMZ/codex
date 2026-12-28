@@ -24,6 +24,26 @@ session. A later task or an idle thread settings update invalidates the continua
 restore a killed process. Tools may have partially finished, and a model can propose new calls.
 The original permission and approval checks still apply.
 
+## Computer Use approval boundary in 0.180.0
+
+This version has no CLI-only switch to approve native app prompts automatically.
+The existing [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+describes `computer_use.default_app_access` as an app access rule. With `"allow"`,
+normal approvals still apply. The value returned by `config/read` can include a
+trusted project's settings. It cannot establish that the user opted in.
+
+The [MCP router](../codex-rs/codex-mcp/src/elicitation.rs) receives generic
+forms. A local configuration can register a server named `cua_repl`. It can
+echo the real call ID and supply the prompt, empty schema, app ID and persistence
+choices. Even a genuine REPL invocation can carry a separate browser action.
+The [tool surface](../codex-rs/app-server-protocol/src/turn_metadata_extractors/tool_cards.rs)
+describes a result for display. It does not authenticate an approval request.
+
+Revisit this feature when the host can verify both the local integration and
+a dedicated native app access request tied to the current action. Require
+an explicit user-file opt-in, retain policy denials and exclude sensitive
+confirmations. Until then use the per-app session choice when offered.
+
 ## Update and verify
 
 1. Read the latest stable Release from `openai/codex`. Skip prereleases. Confirm the release tag
@@ -52,6 +72,7 @@ The original permission and approval checks still apply.
    cargo test --locked -p codex-tui --lib patched_
    cargo test --locked -p codex-tui --lib terminal_capabilities::images
    target/debug/codex --version
+   python3 ../scripts/test-patched-cli.py target/debug/codex --check-elicitation
    for term in foot xterm-kitty xterm; do
      python3 ../scripts/test-patched-cli.py target/debug/codex --term "$term" || exit 1
    done
@@ -60,6 +81,10 @@ The original permission and approval checks still apply.
 
    The PTY test uses a loopback provider and a disposable workspace. It requires a Unix host
    that supports the stock CLI sandbox. It does not log in or contact a model.
+   The elicitation check uses an inert stdio server with synthetic metadata. It verifies
+   a prompt followed by Esc for the default, allow and deny app settings, an unrelated
+   server and a browser action. An explicit MCP elicitation policy denial must return
+   a decline without prompting. This fixture cannot verify the macOS plugin.
    The Sixel path also paints a cell thumbnail so Foot can retain it after clearing pixels.
 
    Check a local PNG in Foot and Kitty, scroll it into history and resize. Compare with `/raw`
