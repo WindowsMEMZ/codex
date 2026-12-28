@@ -16,13 +16,14 @@ import pty
 import select
 import signal
 import struct
+import sys
 import tempfile
 import termios
 import threading
 import time
 
 
-def check(binary, root, term):
+def check(binary, root, term, elicitation=None):
     work = root / "work"
     work.mkdir()
     home = root / "codex-home"
@@ -32,6 +33,7 @@ def check(binary, root, term):
         "iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAOklEQVR4nO3OoQHAIADAMOBy"
         "Pgc/E8lEc0Hm2eNX1uvAVyEpJIWkkBSSQlJICkkhKSSFpJAUkkJSSC5ztAG/L+npQwAAAABJRU5ErkJggg=="
     ))
+    server_name = "other" if elicitation == "other" else "cua_repl"
     requests = []
     gates = [threading.Event() for _ in range(7)]
     prompt = "inspect_orange_fixture_391"
@@ -72,7 +74,13 @@ def check(binary, root, term):
                 emit({"type": "response.created", "response": response})
                 if not gates[n].wait(90):
                     return
-                if n == 6:
+                if elicitation and n == 0:
+                    item = {"type": "function_call", "call_id": "probe-call",
+                            "namespace": f"mcp__{server_name}", "name": "js", "arguments": "{}"}
+                elif elicitation:
+                    item = {"type": "message", "id": "done", "role": "assistant",
+                            "content": [{"type": "output_text", "text": "done"}]}
+                elif n == 6:
                     item = {"type": "message", "id": "done", "role": "assistant",
                             "content": [{"type": "output_text", "text": f"![orange]({image})"}]}
                 else:
@@ -109,6 +117,23 @@ wire_api = "responses"
 [projects.{json.dumps(str(work))}]
 trust_level = "trusted"
 """)
+    if elicitation:
+        fixture = Path(__file__).resolve().with_name("mock-cua-elicitation.py")
+        policy = 'approval_policy = "on-request"'
+        if elicitation == "policy":
+            policy = ("approval_policy = { granular = { sandbox_approval = true, rules = true, "
+                      "request_permissions = true, mcp_elicitations = false } }")
+        config = home / "config.toml"
+        config.write_text(policy + "\n" + config.read_text())
+        with config.open("a") as out:
+            if elicitation != "default":
+                access = "deny" if elicitation == "deny" else "allow"
+                print(f'[computer_use]\ndefault_app_access = "{access}"', file=out)
+            print(f"[mcp_servers.{server_name}]", file=out)
+            print(f"command = {json.dumps(sys.executable)}", file=out)
+            print("args =", json.dumps(["-u", str(fixture), elicitation, str(root)]), file=out)
+            print('required = true\ndefault_tools_approval_mode = "auto"', file=out)
+
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(work)
@@ -151,6 +176,27 @@ trust_level = "trusted"
         pump(1.5)
 
     try:
+        if elicitation:
+            gates[0].set()
+            gates[1].set()
+            decision = root / "decision"
+            end = time.monotonic() + 45
+            while time.monotonic() < end and not decision.exists() and b"ProbeCUA" not in screen:
+                pump(0.2)
+            assert (root / "call").read_text() == "probe-call"
+            if elicitation == "policy":
+                assert decision.read_text() == "decline" and b"ProbeCUA" not in screen
+            else:
+                pump(0.5)
+                assert b"ProbeCUA" in screen and not decision.exists(), screen[-500:]
+                os.write(fd, b"\x1b")
+                end = time.monotonic() + 10
+                while not decision.exists() and time.monotonic() < end:
+                    pump(0.2)
+                assert decision.read_text() == "cancel"
+            print("PASS", elicitation, decision.read_text(), flush=True)
+            return
+
         wait(0, "low", None)
         for n, (command, effort, tier) in enumerate([
             ("/model --reasoning=high", "high", None),
@@ -198,6 +244,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--term", choices=["foot", "xterm-kitty", "xterm"], default="foot")
+    parser.add_argument("--check-elicitation", action="store_true",
+                        help="exercise untrusted MCP permission prompts instead of the chat loop")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory() as directory:
-        check(args.binary.resolve(strict=True), Path(directory).resolve(), args.term)
+    cases = ["default", "allow", "deny", "other", "browser", "policy"] if args.check_elicitation else [None]
+    for case in cases:
+        with tempfile.TemporaryDirectory() as directory:
+            check(args.binary.resolve(strict=True), Path(directory).resolve(), args.term, case)
