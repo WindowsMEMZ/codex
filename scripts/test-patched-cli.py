@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import struct
@@ -22,7 +23,7 @@ import threading
 import time
 
 
-def check(binary, root, term):
+def check(binary, root, term, preview=None):
     work = root / "work"
     work.mkdir()
     home = root / "codex-home"
@@ -72,9 +73,12 @@ def check(binary, root, term):
                 emit({"type": "response.created", "response": response})
                 if not gates[n].wait(90):
                     return
-                if n == 6:
+                if preview and n == 0:
+                    item = {"type": "function_call", "call_id": "only-image",
+                            "name": "view_image", "arguments": json.dumps({"path": str(image)})}
+                elif preview or n == 6:
                     item = {"type": "message", "id": "done", "role": "assistant",
-                            "content": [{"type": "output_text", "text": f"![orange]({image})"}]}
+                            "content": [{"type": "output_text", "text": "done" if preview else f"![orange]({image})"}]}
                 else:
                     cmd = {0: "printf x >> marker", 5: "pwd"}.get(n)
                     item = {"type": "function_call", "call_id": f"c{n}",
@@ -115,6 +119,15 @@ trust_level = "trusted"
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 42, 125, 1000, 672))
         env = {k: os.environ[k] for k in ("PATH", "LANG", "USER", "SHELL") if k in os.environ}
         env.update(HOME=str(root), CODEX_HOME=str(home), CODEX_SQLITE_HOME=str(home), TERM=term)
+        if preview:
+            env.update(TERM="xterm-256color", TERM_PROGRAM="Apple_Terminal")
+            if preview == "iterm":
+                env.update(TERM_PROGRAM="iTerm.app", TERM_PROGRAM_VERSION="3.6.0")
+            if preview in ("custom", "custom-ansi"):
+                env["CODEX_ITERM2_IMAGES"] = "1"
+            if preview in ("custom", "apple"):
+                env["COLORTERM"] = "truecolor"
+            os.execve(binary, [str(binary), "--no-alt-screen", prompt], env)
         if term != "xterm":
             env["COLORTERM"] = "truecolor"
         os.execve(binary, [str(binary), "--no-alt-screen", "-i", str(image), prompt], env)
@@ -152,6 +165,51 @@ trust_level = "trusted"
 
     try:
         wait(0, "low", None)
+        if preview:
+            assert b"\x1b]1337;File=" not in screen
+            gates[0].set()
+            wait(1, "low", None)
+            assert any(item.get("call_id") == "only-image" and
+                       item["type"] == "function_call_output" for item in requests[1]["input"])
+            gates[1].set()
+            pump(2)
+            inline = preview in ("iterm", "custom", "custom-ansi")
+
+            def verify(data, visible):
+                header = b"\x1b]1337;File="
+                pattern = (rb"\x1b7\x1b\[3G\x1b\]1337;File=inline=1;width=6;height=1;"
+                           rb"preserveAspectRatio=0:([A-Za-z0-9+/=]+)\x07\x1b8")
+                strips = re.findall(pattern, data)
+                assert len(strips) == data.count(header), "unexpected OSC image or cursor framing"
+                if visible and inline:
+                    assert len(strips) >= 2 and len(strips) % 2 == 0, (preview, len(strips))
+                else:
+                    assert not strips
+                for strip in strips:
+                    png = base64.b64decode(strip, validate=True)
+                    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+                    assert struct.unpack(">II", png[16:24]) == (48, 16)
+                assert ("▀".encode() in data) == (visible and preview == "apple")
+                assert b"\x1bP9;1;0q" not in data and b"\x1b_Ga=T" not in data
+                print(preview, "strips", len(strips), "rich", visible, flush=True)
+
+            verify(screen, True)
+            if inline:
+                screen.clear()
+                fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 38, 90, 0, 0))
+                pump(2)
+                verify(screen, True)
+                screen.clear()
+                enter("/raw on")
+                pump(1)
+                verify(screen, False)
+                screen.clear()
+                enter("/raw off")
+                pump(1)
+                verify(screen, True)
+            print("PASS", preview, flush=True)
+            return
+
         for n, (command, effort, tier) in enumerate([
             ("/model --reasoning=high", "high", None),
             ("/fast", "high", "priority"),
@@ -198,6 +256,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--term", choices=["foot", "xterm-kitty", "xterm"], default="foot")
+    parser.add_argument("--preview", choices=["iterm", "custom", "custom-ansi", "apple", "ansi"],
+                        help="test a single view_image call without attachments or Markdown")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        check(args.binary.resolve(strict=True), Path(directory).resolve(), args.term)
+        check(args.binary.resolve(strict=True), Path(directory).resolve(), args.term, args.preview)
