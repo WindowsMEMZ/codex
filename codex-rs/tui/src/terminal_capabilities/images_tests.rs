@@ -321,3 +321,15 @@ fn parse_dotted_version_requires_simple_numeric_components() {
     assert_eq!(parse_dotted_version(Some("3.6beta")), None);
     assert_eq!(parse_dotted_version(/*version*/ None), None);
 }
+
+#[test]
+fn patched_inline_images_require_direct_iterm_or_explicit_opt_in() {
+    let apple = Some(TerminalName::AppleTerminal);
+    let iterm = Some(TerminalName::Iterm2);
+    assert!(!inline_images_for(apple, None));
+    assert!(!inline_images_for(apple, Some("truecolor")));
+    assert!(inline_images_for(apple, Some("1")));
+    assert!(inline_images_for(iterm, None));
+    assert!(!inline_images_for(iterm, Some("0")));
+    assert!(!inline_images_for(None, Some("1")));
+}

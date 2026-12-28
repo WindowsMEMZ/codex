@@ -11,6 +11,8 @@ use crate::pets::ImageProtocol;
 use crate::pets::KittyPlacement;
 use crate::terminal_hyperlinks::HyperlinkLine;
 use crate::terminal_hyperlinks::LogicalLineSource;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use codex_terminal_detection::StdoutColorLevel;
 use crossterm::cursor::MoveToColumn;
 use crossterm::cursor::RestorePosition;
@@ -45,6 +47,55 @@ impl Strip {
         writer.write_all(&self.payload)?;
         queue!(writer, RestorePosition)
     }
+}
+
+fn raster_row(line: Line<'static>, columns: u16, payload: Vec<u8>) -> HyperlinkLine {
+    let mut source = LogicalLineSource::new(String::new());
+    source.raster = Some(Arc::new(Strip { columns, payload }));
+    let mut row = HyperlinkLine::new(line);
+    row.source = Some(source);
+    row
+}
+
+/// https://iterm2.com/documentation-images.html
+/// Bound the grid independently of terminal pixel reports. Keep a spare
+/// column for the cursor after the image, and pad the last strip rather
+/// than stretching a partial row. Never transmit a path or original bytes.
+fn iterm_rows(file: &ImageFile, width: u16) -> Option<Vec<HyperlinkLine>> {
+    let columns = width.checked_sub(3)?.min(48);
+    if columns == 0 {
+        return None;
+    }
+    let preview = file.read()?;
+    let cell_width = if preview.size.0 > 384 || preview.size.1 > 192 {
+        16
+    } else {
+        8
+    };
+    let cell_height = cell_width * 2;
+    let pixels = preview.thumbnail(u32::from(columns) * cell_width, 12 * cell_height);
+    let pixels = super::pad_to_cells(pixels.into_rgba8(), cell_width, cell_height);
+    let columns = pixels.width() / cell_width;
+    let mut rows = Vec::new();
+    for y in 0..pixels.height() / cell_height {
+        let strip =
+            image::imageops::crop_imm(&pixels, 0, y * cell_height, pixels.width(), cell_height)
+                .to_image();
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(strip)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .ok()?;
+        let data = STANDARD.encode(png.into_inner());
+        let payload = format!(
+            "\x1b]1337;File=inline=1;width={columns};height=1;preserveAspectRatio=0:{data}\x07"
+        );
+        rows.push(raster_row(
+            Line::default(),
+            columns as u16,
+            payload.into_bytes(),
+        ));
+    }
+    Some(rows)
 }
 
 fn raster(
@@ -95,14 +146,7 @@ fn raster(
             }
             ImageProtocol::KittyLocalFile => return None,
         };
-        let mut source = LogicalLineSource::new(String::new());
-        source.raster = Some(Arc::new(Strip {
-            columns: image.columns,
-            payload,
-        }));
-        let mut row = HyperlinkLine::new(line);
-        row.source = Some(source);
-        lines.push(row);
+        lines.push(raster_row(line, image.columns, payload));
     }
     Some(lines)
 }
@@ -145,16 +189,24 @@ pub(crate) fn append(lines: &mut Vec<HyperlinkLine>, cell: &dyn HistoryCell, wid
     if paths.is_empty() {
         return;
     }
+    let inline = crate::terminal_capabilities::images::scrollback_inline_images();
     let protocol = crate::terminal_capabilities::images::detect_pet_image_support().protocol();
     let cells = crate::tui::image_cells::terminal_cell_size();
     for path in paths {
         if !path.is_absolute() {
             continue;
         }
-        if let Some(protocol @ (ImageProtocol::Kitty | ImageProtocol::Sixel)) = protocol
-            && let Some(file) = ImageFile::at(&path)
-            && let Some(rows) = raster(&file, width, protocol, cells)
-        {
+        let Some(file) = ImageFile::at(&path) else {
+            continue;
+        };
+        let rows = if inline {
+            iterm_rows(&file, width)
+        } else {
+            protocol
+                .filter(|p| *p != ImageProtocol::KittyLocalFile)
+                .and_then(|protocol| raster(&file, width, protocol, cells))
+        };
+        if let Some(rows) = rows {
             lines.extend(rows);
         } else if supported(
             std::io::stdout().is_terminal(),
@@ -205,6 +257,52 @@ fn pixel_row(pixels: &image::RgbaImage, y: u32) -> Line<'static> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn patched_iterm_png_rows_are_bounded_padded_and_cursor_neutral() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("private.png");
+        image::RgbaImage::from_fn(49, 17, |_, y| Rgba([y as u8, 70, 40, 255]))
+            .save(&path)
+            .unwrap();
+        let file = ImageFile::at(&path).unwrap();
+        assert!(iterm_rows(&file, 3).is_none());
+        let rows = iterm_rows(&file, 80).unwrap();
+        assert_eq!(rows.len(), 2);
+        for (i, row) in rows.into_iter().enumerate() {
+            assert_eq!(row.line.width(), 0);
+            let strip = row.source.unwrap().raster.unwrap();
+            let mut bytes = Vec::new();
+            strip.write(&mut bytes, 8).unwrap();
+            assert!(bytes.is_empty());
+            strip.write(&mut bytes, 80).unwrap();
+            let wire = String::from_utf8(bytes).unwrap();
+            let body = wire
+                .strip_prefix(
+                    "\x1b7\x1b[3G\x1b]1337;File=inline=1;width=7;height=1;preserveAspectRatio=0:",
+                )
+                .unwrap()
+                .strip_suffix("\x07\x1b8")
+                .unwrap();
+            let png = STANDARD.decode(body).unwrap();
+            let pixels = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+                .unwrap()
+                .into_rgba8();
+            assert_eq!(pixels.dimensions(), (56, 16));
+            assert_eq!(pixels.get_pixel(0, 0)[0], (16 * i) as u8);
+            assert_eq!(pixels.get_pixel(49, 0)[3], 0);
+            if i == 1 {
+                assert_eq!(pixels.get_pixel(0, 1)[3], 0);
+            }
+        }
+        image::RgbaImage::new(1600, 800).save(&path).unwrap();
+        let rows = iterm_rows(&ImageFile::at(&path).unwrap(), 200).unwrap();
+        assert_eq!(rows.len(), 12);
+        assert!(rows.iter().all(|row| {
+            let strip = row.source.as_ref().unwrap().raster.as_ref().unwrap();
+            strip.columns <= 48 && strip.payload.len() < 150_000
+        }));
+    }
 
     #[test]
     fn patched_scrollback_emits_one_cursor_neutral_strip_per_row() {

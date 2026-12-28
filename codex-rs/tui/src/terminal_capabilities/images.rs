@@ -26,6 +26,22 @@ pub(crate) fn fullscreen_graphics() -> FullscreenGraphics {
     }
 }
 
+/// OSC 1337 is independent of the Kitty local-file support used by pets.
+/// A compatible terminal may advertise the same identity as stock Terminal.app.
+pub(crate) fn scrollback_inline_images() -> bool {
+    let direct = super::direct_terminal_name()
+        .filter(|_| !super::is_tmux_session() && !super::zellij_session());
+    inline_images_for(direct, env::var("CODEX_ITERM2_IMAGES").ok().as_deref())
+}
+
+fn inline_images_for(direct: Option<TerminalName>, setting: Option<&str>) -> bool {
+    match setting {
+        Some("1") => direct.is_some(),
+        None => direct == Some(TerminalName::Iterm2),
+        Some(_) => false,
+    }
+}
+
 /// Some implementations discard pixel data when the placement is removed.
 pub(crate) fn retains_image_data() -> bool {
     terminal_info().name != TerminalName::Iterm2
