@@ -34,13 +34,13 @@ jobs:
           # For each authorized release, update these pins on this branch only.
           # Pushing this file will publish the matching draft after verification.
           repo = "WindowsMEMZ/codex"
-          tag = "rust-v0.180.0"
-          sha = "6172a361411428c1496bd0f8967d08dc1ab59e8f"
-          run_id, attempt, artifact_id = 52135890951, 3, 17995386482
-          draft_id = 500161614
-          notes_hash = "75620ffd6ec33a9aeb30b8ef76849b03ae9f38fd6b6f0fc089b4f4db2f90217d"
-          zip_hash = "5e3c6fe44f93d305fa5c419d9eadca173d2c012859f5ca125fa4ff421e6ebbda"
-          binary_hash = "d4af56939c2dba5da81065352e0e33fcfb6c74fa4f543534a0cba5391f379c24"
+          tag = "rust-v0.180.0-wmemz.1"
+          sha = "c152ec2d8b9dd22eb4dd962765f49c5de85575a0"
+          run_id, attempt, artifact_id = 52326787816, 1, 18068504049
+          draft_id = 501191451
+          notes_hash = "541ef82cf3edd22a780f4bf615aaa4df109bc6b8212687e399f285611d0adc49"
+          zip_hash = "0dff2b68bd71fd8d3f45da494fc735beef33bb07c4d62317902fa23e31d1c833"
+          binary_hash = "c3f42949e57f3f0f403bcb0ba9d5080da5494e536eb4c145aba50cc32ae04722"
 
           def require(ok, message):
               if not ok:
