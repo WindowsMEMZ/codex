@@ -50,9 +50,11 @@ jobs:
               return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}", *args]))
 
           def download(path, dest, expected):
+              command = ["gh", "api", f"repos/{repo}/{path}"]
+              if path.startswith("releases/assets/"):
+                  command.extend(["-H", "Accept: application/octet-stream"])
               with dest.open("xb") as out:
-                  subprocess.run(["gh", "api", f"repos/{repo}/{path}", "-H",
-                                  "Accept: application/octet-stream"], stdout=out, check=True)
+                  subprocess.run(command, stdout=out, check=True)
               with dest.open("rb") as src:
                   require(hashlib.file_digest(src, "sha256").hexdigest() == expected, path)
               print(f"Verified {dest.name} {expected}", flush=True)
