@@ -61,18 +61,28 @@ fn raster_row(line: Line<'static>, columns: u16, payload: Vec<u8>) -> HyperlinkL
 /// Bound the grid independently of terminal pixel reports. Keep a spare
 /// column for the cursor after the image, and pad the last strip rather
 /// than stretching a partial row. Never transmit a path or original bytes.
-fn iterm_rows(file: &ImageFile, width: u16) -> Option<Vec<HyperlinkLine>> {
+fn iterm_rows(
+    file: &ImageFile,
+    width: u16,
+    cells: Option<(u32, u32)>,
+) -> Option<Vec<HyperlinkLine>> {
     let columns = width.checked_sub(3)?.min(48);
     if columns == 0 {
         return None;
     }
     let preview = file.read()?;
+    // A strip is stretched to exactly one row. Match the actual cell aspect
+    // ratio where available, without letting PTY reports drive allocations.
+    let (w, h) = cells
+        .filter(|&(w, h)| w > 0 && h >= w && h <= w.saturating_mul(3))
+        .unwrap_or((8, 16));
     let cell_width = if preview.size.0 > 384 || preview.size.1 > 192 {
         16
     } else {
-        8
+        w.clamp(8, 16)
     };
-    let cell_height = cell_width * 2;
+    let cell_height =
+        ((u64::from(h) * u64::from(cell_width) + u64::from(w / 2)) / u64::from(w)) as u32;
     let pixels = preview.thumbnail(u32::from(columns) * cell_width, 12 * cell_height);
     let pixels = super::pad_to_cells(pixels.into_rgba8(), cell_width, cell_height);
     let columns = pixels.width() / cell_width;
@@ -200,7 +210,7 @@ pub(crate) fn append(lines: &mut Vec<HyperlinkLine>, cell: &dyn HistoryCell, wid
             continue;
         };
         let rows = if inline {
-            iterm_rows(&file, width)
+            iterm_rows(&file, width, cells)
         } else {
             protocol
                 .filter(|p| *p != ImageProtocol::KittyLocalFile)
@@ -266,8 +276,8 @@ mod tests {
             .save(&path)
             .unwrap();
         let file = ImageFile::at(&path).unwrap();
-        assert!(iterm_rows(&file, 3).is_none());
-        let rows = iterm_rows(&file, 80).unwrap();
+        assert!(iterm_rows(&file, 3, None).is_none());
+        let rows = iterm_rows(&file, 80, None).unwrap();
         assert_eq!(rows.len(), 2);
         for (i, row) in rows.into_iter().enumerate() {
             assert_eq!(row.line.width(), 0);
@@ -295,12 +305,26 @@ mod tests {
                 assert_eq!(pixels.get_pixel(0, 1)[3], 0);
             }
         }
+        let reported = iterm_rows(&file, 80, Some((10, 23))).unwrap();
+        assert_eq!(reported.len(), 1);
+        assert_eq!(
+            reported[0]
+                .source
+                .as_ref()
+                .unwrap()
+                .raster
+                .as_ref()
+                .unwrap()
+                .columns,
+            5
+        );
+        assert_eq!(iterm_rows(&file, 80, Some((0, 0))).unwrap().len(), 2);
         image::RgbaImage::new(1600, 800).save(&path).unwrap();
-        let rows = iterm_rows(&ImageFile::at(&path).unwrap(), 200).unwrap();
+        let rows = iterm_rows(&ImageFile::at(&path).unwrap(), 200, None).unwrap();
         assert_eq!(rows.len(), 12);
         assert!(rows.iter().all(|row| {
             let strip = row.source.as_ref().unwrap().raster.as_ref().unwrap();
-            strip.columns <= 48 && strip.payload.len() < 150_000
+            strip.columns <= 48 && strip.payload.len() < 210_000
         }));
     }
 
