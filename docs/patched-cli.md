@@ -10,6 +10,7 @@ The fork uses the same release name for a **different commit**. Keep upstream ta
 | Request settings | `965eb9cc69`, `c25e261e50` | A running regular turn picks up accepted effort and speed changes at its next sampling step. Changing models stays deferred. Switching back picks up pending changes. |
 | Continue | `ad91688378`, `058cb09eae`, `34388cd825` | The embedded CLI can wake the last explicitly interrupted task after its input is recorded. The new sampling loop inherits history without replaying user input or dispatching old calls. |
 | Scrollback | `fd2805c58d`, `a5050d7bbe`, `7691169e27` | Local attachments, inspected/generated images and resolved Markdown image markers can produce bounded Kitty or Sixel rows or a truecolor thumbnail. Raw output stays text-only. |
+| iTerm2 scrollback | `035d893d7d`, `14fb16cead` | Send local preview pixels as one bounded inline PNG per history row. |
 | Local startup | `a5b49490ae` | Use the patched embedded server for ordinary local chat. Cloud, explicit remote endpoints and agents overview keep upstream routing. |
 | Packaging | `546feb40de`, `4cbe511fe6`, `564cc3f53c` | Align local workspace versions with the release manifest. Build only the CLI. Detach upstream signing and publishing from tag pushes. |
 
@@ -24,7 +25,35 @@ session. A later task or an idle thread settings update invalidates the continua
 restore a killed process. Tools may have partially finished, and a model can propose new calls.
 The original permission and approval checks still apply.
 
+## iTerm2 inline images
+
+Native iTerm2 uses [OSC 1337](https://iterm2.com/documentation-images.html)
+automatically on a direct terminal. For a compatible custom terminal reporting
+`TERM_PROGRAM=Apple_Terminal`, opt in for that launch only.
+
+```sh
+CODEX_ITERM2_IMAGES=1 codex --no-alt-screen
+```
+
+To keep this enabled, export `CODEX_ITERM2_IMAGES=1` only in the compatible
+terminal profile. No terminal identity changes or query replies are required.
+Set it to `0` to disable OSC 1337. Ordinary Apple Terminal keeps the truecolor
+thumbnail or text fallback. Multiplexers do not receive this protocol.
+Only decoded, bounded local previews enter the PNG encoder. The reserved
+grid is at most 48 columns by 12 rows. Each strip restores the cursor,
+so transcript replay can retain a clipped tail without covering the composer.
+Use `/raw on` for text and `/raw off` to restore previews.
+
+The PTY checks inspect bytes, PNG geometry and replay. They cannot establish
+how a particular custom macOS emulator draws pixels or retains scrollback.
+
 ## Update and verify
+
+The next upstream release starts from `previous=rust-v0.180.0-wmemz.1`
+on the fork. This hotfix descends directly from `6172a36141` and keeps the
+embedded CLI version at 0.180.0. Use the normal upstream tag for the next
+stable. Keep the old tag and published assets immutable.
+
 
 1. Read the latest stable Release from `openai/codex`. Skip prereleases. Confirm the release tag
    and compare the peeled SHA with the upstream release. Check for a conflicting tag or existing
@@ -55,6 +84,9 @@ The original permission and approval checks still apply.
    for term in foot xterm-kitty xterm; do
      python3 ../scripts/test-patched-cli.py target/debug/codex --term "$term" || exit 1
    done
+   for display in iterm custom custom-ansi apple ansi; do
+     python3 ../scripts/test-patched-cli.py target/debug/codex --preview "$display" || exit 1
+   done
    target/debug/codex --no-alt-screen
    ```
 
@@ -67,14 +99,14 @@ The original permission and approval checks still apply.
    switch and a switch back. Interrupt after a marker tool completes and check the marker once,
    one original user input, a continued tool loop, and rejection of duplicate or stale wakes.
 
-3. Push only `HEAD:refs/heads/patched/$tag` to the fork. Check the **Patched macOS arm64 CLI**
-   run for that exact SHA. The read-only job checks architecture, ad hoc signature, version
-   and help, then uploads the binary and its SHA-256. Download the matching artifact, verify
-   `shasum -a 256 -c codex-aarch64-apple-darwin.sha256` and preserve the executable bit after
-   download with `chmod +x codex-aarch64-apple-darwin`. There is no Developer ID notarization.
-4. Only after successful checks, recheck the fork with `git ls-remote origin "refs/tags/$tag*"`
-   and inspect Releases, including drafts. Create a missing tag at the tested SHA with
-   `git push origin "HEAD:refs/tags/$tag"`. Verify the remote peeled SHA before and after
-   `gh release create "$tag" --repo WindowsMEMZ/codex --verify-tag --notes-file "$notes" codex-aarch64-apple-darwin codex-aarch64-apple-darwin.sha256`.
-   Identify the unofficial build, exact upstream and patched SHAs and untested environments.
-   Never move a tag or overwrite a Release.
+3. Push only `HEAD:refs/heads/patched/$tag` to the fork. Verify the native arm64
+   build for the exact SHA. Download its original Actions artifact ZIP, verify
+   its digest, executable bit, Mach-O architecture, and enclosed binary SHA-256.
+   There is no Developer ID notarization.
+4. Recheck the fork for tag and release conflicts, including drafts. Create a missing
+   tag at the tested SHA, verify its peeled commit and create an unofficial draft.
+   Use the pinned workflow on `release-helper/arm64` to publish the unchanged
+   `codex-aarch64-apple-darwin.zip` and its `.zip.sha256` after verification.
+   Recheck the public downloads before updating `WindowsMEMZ/homebrew-tap`.
+   Use the ZIP hash for `Casks/codex.rb` and check the Apple Silicon installation
+   and upgrade run. Never move a tag or replace a release asset.
