@@ -1,0 +1,136 @@
+name: Publish verified Apple Silicon CLI
+on:
+  push:
+    branches: [release-helper/arm64]
+    paths: [.github/workflows/publish-verified-arm64.yml]
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: publish-verified-arm64
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'WindowsMEMZ/codex' && github.ref == 'refs/heads/release-helper/arm64' && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      # No checkout. Never run downloaded code or overwrite an asset.
+      - name: Verify build, stage missing assets and publish the pinned draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import pathlib
+          import struct
+          import subprocess
+          import zipfile
+
+          # For each authorized release, update these pins on this branch only.
+          # Pushing this file will publish the matching draft after verification.
+          repo = "WindowsMEMZ/codex"
+          tag = "rust-v0.180.0"
+          sha = "6172a361411428c1496bd0f8967d08dc1ab59e8f"
+          run_id, attempt, artifact_id = 52135890951, 3, 17995386482
+          draft_id = 500161614
+          notes_hash = "75620ffd6ec33a9aeb30b8ef76849b03ae9f38fd6b6f0fc089b4f4db2f90217d"
+          zip_hash = "5e3c6fe44f93d305fa5c419d9eadca173d2c012859f5ca125fa4ff421e6ebbda"
+          binary_hash = "d4af56939c2dba5da81065352e0e33fcfb6c74fa4f543534a0cba5391f379c24"
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def api(path, *args):
+              return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}", *args]))
+
+          def download(path, dest, expected):
+              with dest.open("xb") as out:
+                  subprocess.run(["gh", "api", f"repos/{repo}/{path}", "-H",
+                                  "Accept: application/octet-stream"], stdout=out, check=True)
+              with dest.open("rb") as src:
+                  require(hashlib.file_digest(src, "sha256").hexdigest() == expected, path)
+              print(f"Verified {dest.name} {expected}", flush=True)
+
+          def verify_tag():
+              obj = api(f"git/ref/tags/{tag}")["object"]
+              for _ in range(5):
+                  if obj["type"] != "tag":
+                      break
+                  obj = api("git/tags/" + obj["sha"])["object"]
+              require(obj["type"] == "commit" and obj["sha"] == sha, "Tag mismatch")
+
+          run = api(f"actions/runs/{run_id}/attempts/{attempt}")
+          require(run["id"] == run_id and run["run_attempt"] == attempt
+                  and run["head_repository"]["full_name"] == repo and run["head_sha"] == sha
+                  and run["head_branch"] == f"patched/{tag}" and run["event"] == "push"
+                  and run["path"] == ".github/workflows/patched-macos.yml"
+                  and run["status"] == "completed" and run["conclusion"] == "success", "Wrong build")
+          artifact = api(f"actions/artifacts/{artifact_id}")
+          origin = artifact["workflow_run"]
+          require(artifact["id"] == artifact_id and origin["id"] == run_id and not artifact["expired"]
+                  and origin["head_repository_id"] == origin["repository_id"] == run["head_repository"]["id"]
+                  and origin["head_sha"] == sha and artifact["name"] == f"codex-arm64-{sha}"
+                  and artifact["digest"] == "sha256:" + zip_hash, "Wrong artifact")
+
+          binary = "codex-aarch64-apple-darwin"
+          archive = pathlib.Path(binary + ".zip")
+          checksum = pathlib.Path(archive.name + ".sha256")
+          download(f"actions/artifacts/{artifact_id}/zip", archive, zip_hash)
+          with zipfile.ZipFile(archive) as src:
+              require(sorted(src.namelist()) == [binary, binary + ".sha256"], "Unexpected ZIP entries")
+              require((src.getinfo(binary).external_attr >> 16) & 0o100, "Missing executable bit")
+              require(src.read(binary + ".sha256").decode().strip() == f"{binary_hash}  {binary}",
+                      "Wrong binary checksum file")
+              with src.open(binary) as exe:
+                  header = exe.read(16)
+                  magic, cpu, _, kind = struct.unpack("<IIII", header)
+                  require((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 2), "Wrong Mach-O architecture")
+                  digest = hashlib.sha256(header)
+                  while block := exe.read(1024 * 1024):
+                      digest.update(block)
+                  require(digest.hexdigest() == binary_hash, "Wrong executable hash")
+          checksum.write_text(f"{zip_hash}  {archive.name}\n")
+          expected = {archive.name: zip_hash, checksum.name: hashlib.sha256(checksum.read_bytes()).hexdigest()}
+          release = f"releases/{draft_id}"
+
+          def inspect(draft):
+              verify_tag()
+              data = api(release)
+              require(data["id"] == draft_id and data["draft"] == draft and not data["prerelease"]
+                      and data["tag_name"] == tag and data["target_commitish"] == sha
+                      and hashlib.sha256(data["body"].encode()).hexdigest() == notes_hash, "Release changed")
+              assets = {a["name"]: a for a in data["assets"]}
+              require(len(assets) == len(data["assets"]) and assets.keys() <= expected.keys(), "Unexpected assets")
+              for name, asset in assets.items():
+                  require(asset["state"] == "uploaded" and asset["digest"] == "sha256:" + expected[name]
+                          and asset["size"] == pathlib.Path(name).stat().st_size, "Asset conflict: " + name)
+              return assets
+
+          assets = inspect(True)
+          for name in expected:
+              if name not in assets:
+                  # Pin the numeric draft ID even if another draft has the same tag.
+                  mime = "application/zip" if name == archive.name else "text/plain"
+                  subprocess.run(["bash", "-ec", """
+                      curl --silent --show-error --fail --output /dev/null \
+                        -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $1" \
+                        --data-binary "@$2" "$3"
+                  """, "upload", mime, name, f"https://uploads.github.com/repos/{repo}/{release}/assets?name={name}"],
+                      check=True)
+                  assets = inspect(True)
+          require(assets.keys() == expected.keys(), "Missing asset")
+          for name, asset in assets.items():
+              download(f"releases/assets/{asset['id']}", pathlib.Path("check-" + name), expected[name])
+          def identities(items):
+              return {name: asset["id"] for name, asset in items.items()}
+
+          require(identities(inspect(True)) == identities(assets), "Draft assets changed")
+          result = api(release, "--method", "PATCH", "-F", "draft=false")
+          require(identities(inspect(False)) == identities(assets), "Incomplete published release")
+          print(result["html_url"])
