@@ -32,15 +32,16 @@ jobs:
           import zipfile
 
           # For each authorized release, update these pins on this branch only.
-          # Pushing this file will publish the matching draft after verification.
+          # Pushing this file will create a missing tag and draft only when draft_id is None.
           repo = "WindowsMEMZ/codex"
-          tag = "rust-v0.180.0-wmemz.1"
-          sha = "c152ec2d8b9dd22eb4dd962765f49c5de85575a0"
-          run_id, attempt, artifact_id = 52326787816, 1, 18068504049
-          draft_id = 501191451
-          notes_hash = "541ef82cf3edd22a780f4bf615aaa4df109bc6b8212687e399f285611d0adc49"
-          zip_hash = "0dff2b68bd71fd8d3f45da494fc735beef33bb07c4d62317902fa23e31d1c833"
-          binary_hash = "c3f42949e57f3f0f403bcb0ba9d5080da5494e536eb4c145aba50cc32ae04722"
+          tag = "rust-v0.180.0-wmemz.2"
+          sha = "c25132782d02784d652881eca40b8d4079e58b57"
+          run_id, attempt, artifact_id = 52462300678, 4, 18126363306
+          draft_id = None
+          notes = "Unofficial WindowsMEMZ build of Codex CLI for Apple Silicon macOS. Based on [OpenAI rust-v0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) at `cc8ab2ea5654c15673ca3095fee461c88429a0c3` and [the previous fork hotfix](https://github.com/WindowsMEMZ/codex/releases/tag/rust-v0.180.0-wmemz.1) at `c152ec2d8b9dd22eb4dd962765f49c5de85575a0`.\n\n### Upgrade from earlier fork builds\n\nRun Homebrew directly for this first upgrade. The earlier CLI updater still points to the upstream distribution.\n\n```sh\nbrew update\nbrew upgrade --cask WindowsMEMZ/tap/codex\ncodex --version\n```\n\nExpect `codex-cli 0.180.0-wmemz.2`. For installation or migration, see the [Tap README](https://github.com/WindowsMEMZ/homebrew-tap#readme). This executable is ad hoc signed, without Apple Developer ID signing or notarization.\n\n### WindowsMEMZ update channel\n\n- Startup checks, release links, CLI update diagnostics, the confirmation screen and `codex update` use WindowsMEMZ. The CLI shows the fork revision while app-server protocol versions retain the base version.\n- Standard Apple Silicon Homebrew installations check the published [Cask](https://github.com/WindowsMEMZ/homebrew-tap/blob/main/Casks/codex.rb) as inert data. A release alone cannot advance this channel. After checking the receipt and matching the local Cask to the public version and ZIP SHA-256, the updater runs `brew upgrade --cask WindowsMEMZ/tap/codex`. An outdated Tap may first require `brew update`.\n- Manual installations check this fork's Releases and show migration instructions. There is no official npm, installer or implicit daemon fallback. Explicit daemon and desktop management remain separate.\n- The two channels use separate 20-hour caches. Background checks may first show an update on the next launch. The existing `check_for_update_on_startup = false` setting still works. Hotfix revisions sort numerically after the stable base.\n\nPrevious fixes for effort and Fast, same-session Esc continuation, and scrollback images remain. Compatible custom Apple Terminal builds can use `CODEX_ITERM2_IMAGES=1 codex --no-alt-screen`.\n\n### Verification\n\n[Native macOS arm64 build](https://github.com/WindowsMEMZ/codex/actions/runs/52462300678/attempts/4) for `c25132782d02784d652881eca40b8d4079e58b57` checked the architecture, signature integrity, version, help, manual update guidance and checksum. Focused Linux tests and loopback CLI PTYs covered source isolation, cache and version handling, Homebrew arguments, previous request settings, interruption and image previews. No live model or personal Mac GUI was used. See [testing and maintenance](https://github.com/WindowsMEMZ/codex/blob/c25132782d02784d652881eca40b8d4079e58b57/docs/patched-cli.md).\n\n| File | SHA-256 |\n| --- | --- |\n| `codex-aarch64-apple-darwin.zip` | `6ac322b1352341fffe5c8b91e6fe3c1ca042cb5d5cadfa1ec6093c48b8c4d079` |\n| `codex-aarch64-apple-darwin` inside the ZIP | `362a84f5a29299e7dd2902adb9dcdf2652489a248e39fcfa5d7a13eb47f9dd56` |"
+          notes_hash = hashlib.sha256(notes.encode()).hexdigest()
+          zip_hash = "6ac322b1352341fffe5c8b91e6fe3c1ca042cb5d5cadfa1ec6093c48b8c4d079"
+          binary_hash = "362a84f5a29299e7dd2902adb9dcdf2652489a248e39fcfa5d7a13eb47f9dd56"
 
           def require(ok, message):
               if not ok:
@@ -99,6 +100,26 @@ jobs:
                   require(digest.hexdigest() == binary_hash, "Wrong executable hash")
           checksum.write_text(f"{zip_hash}  {archive.name}\n")
           expected = {archive.name: zip_hash, checksum.name: hashlib.sha256(checksum.read_bytes()).hexdigest()}
+          if draft_id is None:
+              # Only create a new release. Never move a tag or replace an existing release.
+              ref = f"refs/tags/{tag}"
+              require(api("git/ref/heads/patched/" + tag)["object"]["sha"] == sha, "Branch changed")
+              require(not any(i["ref"] == ref for i in api("git/matching-refs/tags/" + tag)), "Tag conflict")
+              page = 1
+              while True:
+                  listings = api(f"releases?per_page=100&page={page}")
+                  require(not any(i["tag_name"] == tag for i in listings), "Release or draft conflict")
+                  if len(listings) < 100:
+                      break
+                  page += 1
+              created = api("git/refs", "-X", "POST", "-f", f"ref={ref}", "-f", f"sha={sha}")
+              require(created["ref"] == ref and created["object"]["sha"] == sha, "Ref creation failed")
+              verify_tag()
+              draft = api("releases", "-X", "POST", "-f", f"tag_name={tag}", "-f", f"target_commitish={sha}",
+                          "-f", f"name=Codex CLI {tag.removeprefix('rust-v')} · WindowsMEMZ updates (unofficial, Apple Silicon)",
+                          "-F", "draft=true", "-F", "prerelease=false", "-f", f"body={notes}")
+              draft_id = draft["id"]
+              print("New draft", draft_id, flush=True)
           release = f"releases/{draft_id}"
 
           def inspect(draft):
@@ -133,6 +154,34 @@ jobs:
               return {name: asset["id"] for name, asset in items.items()}
 
           require(identities(inspect(True)) == identities(assets), "Draft assets changed")
-          result = api(release, "--method", "PATCH", "-F", "draft=false")
+          result = api(release, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
           require(identities(inspect(False)) == identities(assets), "Incomplete published release")
           print(result["html_url"])
+
+          # Query the same public endpoint as manual installations without credentials.
+          import time
+          base = f"https://api.github.com/repos/{repo}/releases/latest"
+          for index in range(15):
+              raw = subprocess.run(["curl", "-qfsS", "-H", "User-Agent: WindowsMEMZ-codex",
+                                    "-H", "Cache-Control: no-cache", base], capture_output=True)
+              if raw.returncode == 0 and json.loads(raw.stdout).get("id") == draft_id:
+                  break
+              time.sleep(8)
+          require(raw.returncode == 0, "Latest endpoint failed")
+          latest = json.loads(raw.stdout)
+          require(latest["id"] == draft_id and latest["tag_name"] == tag and latest["target_commitish"] == sha
+                  and latest["html_url"] == f"https://github.com/{repo}/releases/tag/{tag}"
+                  and not latest["draft"] and not latest["prerelease"], "Wrong public Latest release")
+          require(identities({a["name"]:a for a in latest["assets"]}) == identities(assets), "Latest assets changed")
+          print("Public latest", tag, latest["draft"], latest["prerelease"], sha, flush=True)
+          for asset in latest["assets"]:
+              name = asset["name"]
+              link = f"https://github.com/{repo}/releases/download/{tag}/{name}"
+              require(asset["state"] == "uploaded" and asset["browser_download_url"] == link
+                      and asset["digest"] == "sha256:" + expected[name], "Wrong public asset")
+              dest = pathlib.Path("public-" + name)
+              subprocess.run(["curl", "-qfsSL", "--retry", "4", "--retry-all-errors", link, "-o", str(dest)], check=True)
+              with dest.open("rb") as src:
+                  require(hashlib.file_digest(src, "sha256").hexdigest() == expected[name], "Bad public download")
+              print("Verified public", link, asset["state"], asset["digest"], flush=True)
+          verify_tag()
