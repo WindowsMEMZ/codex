@@ -18,7 +18,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 25
     steps:
-      - name: Verify Developer ID B57D8PP775 leaf 01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15 binary ed67c8f2d1042488ebfc6dea909160b51682fbdea1616848fbbd8f6f5faa3b34
+      - name: Verify Developer ID B57D8PP775 leaf 01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15 binary 520f270ed9b1c870faea2409b9225479abf0359558c2cdff091f529ce44f309c
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -26,58 +26,72 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           test "$GITHUB_REF_PROTECTED" = true
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            'repos/WindowsMEMZ/codex/contents/.github/signing/guard.py?ref=e1954d907750d1f5fa2623a158ba5d9026376f2e' > guard.py
-          echo "ab5931c54dc720b43e2d3229c2b455ea15efb41caaf947d0b3ced72b18fed109  guard.py" | shasum -a 256 -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/guard.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > guard.py
+          echo "6eb0ad0c6a05e3faa95c52284f76cc544caabf558de9b91d15d4e1934a715ff0  guard.py" | shasum -a 256 -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/inventory.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > inventory.py
+          echo "bc5e2ca8ada188c7644cce167bcf74828a76bba7fc994cd15eb607ea694349cc  inventory.py" | shasum -a 256 -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/test-helpers.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > test-helpers.py
+          echo "8afb9c47ea2a0912dd361584fa1e81f1917f90253eb761776c361c4ed34050d1  test-helpers.py" | shasum -a 256 -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/test-package.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > test-package.py
+          echo "b0461354710af5df8fa5233d480ed6dd16618b7d06d0d78423eda8aecf6b79e0  test-package.py" | shasum -a 256 -c -
           python3 -I -B - <<'PY'
-          import runpy
+          import json
+          import os
           from pathlib import Path
-          g = runpy.run_path('guard.py')
-          api = g['api']
-          signer = 'e1954d907750d1f5fa2623a158ba5d9026376f2e'
-          source = '1d7582504c5f81af3614dc2552235045be88866a'
-          team = 'B57D8PP775'
-          leaf = '01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15'
-          zip_hash = '781f903819f271baffe45b2dabc05b3e4136fb503f3139ddafbcedbb8e41bfe9'
-          binary = 'ed67c8f2d1042488ebfc6dea909160b51682fbdea1616848fbbd8f6f5faa3b34'
-          path = 'actions/runs/52512461309/attempts/1'
-          run = api(path)
-          assert run['head_sha'] == signer and run['run_attempt'] == 1 and run['workflow_id'] == 472734900
-          assert run['head_branch'] == 'release-helper/signing' and run['event'] == 'push'
-          assert run['repository']['id'] == run['head_repository']['id'] == 1513835207
-          assert run['actor']['id'] == run['triggering_actor']['id'] == 45706356
-          jobs = {j['name']: j for j in api(path + '/jobs')['jobs']}
-          for name, job_id in [('inspect', 162461371025), ('sign', 162461483089)]:
-              j = jobs[name]
-              assert j['id'] == job_id and j['head_sha'] == signer and j['conclusion'] == 'success'
-              assert j['steps'] and all(s['conclusion'] == 'success' for s in j['steps'])
-          old = jobs['regression']
-          assert old['id'] == 162463020625 and old['conclusion'] == 'cancelled'
-          assert not old['steps'] and not old['runner_name']
-          a = api('actions/artifacts/18140123247')
-          o = a['workflow_run']
-          assert a['id'] == 18140123247 and not a['expired'] and a['digest'] == 'sha256:' + zip_hash
-          assert o['id'] == 52512461309 and o['head_sha'] == signer and o['head_branch'] == 'release-helper/signing'
-          assert o['repository_id'] == o['head_repository_id'] == 1513835207
-          assert a['name'] == 'signed-arm64-' + source and run['run_started_at'] <= a['created_at'] <= run['updated_at']
-          assert api('git/ref/heads/patched/rust-v0.180.0-wmemz.3')['object']['sha'] == source
-          folder = Path('payload')
-          folder.mkdir(mode=0o700)
-          exe = g['fetch'](a, folder, zip_hash, binary)
-          g['verify_signature'](exe, team, leaf)
-          exe.chmod(0o755)
-          print('Verified signed ZIP', zip_hash, 'binary', binary, 'Team', team, 'leaf', leaf)
+          import runpy
+          import subprocess
+          import tempfile
+
+          g=runpy.run_path("guard.py")
+          I=g["inventory"]
+          get=g["api"]
+          pins={'candidate': 'c1f7098cf11f226186705d1f04d70ad482ff5003', 'signer': '35eda7604278ee5f93f0eb2ca378f57ecb655434', 'run': 52542839631, 'sign_job': 162564999560, 'artifact': 18153133240, 'zip': 'b88062e58ab0a423c7260b7232d07732ed2d6527dfe95bf77c1e000627d15ab8', 'sums': 'e6df1eb6da19f015c05ed105e50a530e66c1bc9a797c261be46476b78ee46aec', 'binary': '520f270ed9b1c870faea2409b9225479abf0359558c2cdff091f529ce44f309c', 'helpers': {'bin/codex-code-mode-host': '0009e8a7129ec7289f5b5a53a3226322d3fa4c19d7b02d8de07e137dd01b5949', 'bin/codex-exec-server': 'b2a3900556e1fabd6db2d56145b99302504d43e958a42447200ee6e287adae16', 'codex-resources/voice/bin/codex-voice-host': '12f85e2f806b70f4a24cbd689f317e45a3a903d0b2c5fe3813c559b3dedbdaa3'}, 'team': 'B57D8PP775', 'leaf_sha256': '01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15', 'version': '0.180.0-wmemz.4'}
+          rid=pins["run"]
+          path=f"actions/runs/{rid}/attempts/1"
+          run=get(path)
+          assert run["id"]==rid and run["run_attempt"]==1 and run["workflow_id"]==472734900
+          assert run["actor"]["id"]==run["triggering_actor"]["id"]==45706356
+          assert run["head_sha"]==pins["signer"] and run["head_branch"]=="release-helper/signing"
+          assert run["repository"]["id"]==run["head_repository"]["id"]==1513835207
+          assert run["status"]=="completed" and run["conclusion"]=="success" and run["event"]=="push"
+          jobs=get(path+"/jobs")["jobs"]
+          assert sorted(j["name"] for j in jobs)==["inspect","sign"]
+          for j in jobs:
+              assert j["head_sha"]==pins["signer"] and j["conclusion"]=="success"
+              assert j["steps"] and all(s["conclusion"]=="success" for s in j["steps"])
+          a=get("actions/artifacts/"+str(pins["artifact"]))
+          o=a["workflow_run"]
+          assert a["id"]==pins["artifact"] and a["digest"]=="sha256:"+pins["zip"] and not a["expired"]
+          assert o["id"]==rid and o["head_sha"]==pins["signer"] and o["head_branch"]=="release-helper/signing"
+          assert o["repository_id"]==o["head_repository_id"]==1513835207
+          assert a["name"]=="signed-arm64-"+pins["candidate"] and run["run_started_at"]<=a["created_at"]<=run["updated_at"]
+          assert get("git/ref/heads/patched/rust-v"+pins["version"])["object"]["sha"]==pins["candidate"]
+          archive=Path("signed.zip")
+          with archive.open("xb") as out:
+              subprocess.run(["gh","api","repos/WindowsMEMZ/codex/actions/artifacts/"+str(a["id"])+"/zip"],
+                             check=True,timeout=280,stdout=out,stderr=subprocess.DEVNULL)
+          assert archive.stat().st_size==a["size_in_bytes"]
+          folder=Path("payload")
+          actual=I["unpack_package"](archive,folder,pins["zip"],pins["candidate"],True,pins["sums"],pins["binary"])
+          assert all(actual[k]==v for k,v in pins["helpers"].items())
+          g["verify_all"](folder,pins["team"],pins["leaf_sha256"])
+          print("PASS Developer ID all components, timestamp, hardened runtime, entitlements and signed ZIP",pins["zip"])
           PY
       - name: Exercise the signed CLI without signing credentials
         shell: bash
         env:
-          VERSION: 0.180.0-wmemz.3
-          SOURCE: 1d7582504c5f81af3614dc2552235045be88866a
+          VERSION: 0.180.0-wmemz.4
+          SOURCE: c1f7098cf11f226186705d1f04d70ad482ff5003
         run: |
           set -euo pipefail
           cli="$PWD/payload/codex-aarch64-apple-darwin"
           test "$("$cli" --version)" = "codex-cli $VERSION"
           "$cli" --help >/dev/null
+          python3 -I -B test-helpers.py "$cli" "$SOURCE"
+          python3 -I -B test-package.py "$cli"
+          mkdir link
+          ln -s "$cli" link/codex
+          python3 -I -B test-package.py "$PWD/link/codex"
           for file in test-patched-cli.py test-fork-update.py; do
             curl -qfsS --retry 3 -o "$file" "https://raw.githubusercontent.com/WindowsMEMZ/codex/$SOURCE/scripts/$file"
           done
