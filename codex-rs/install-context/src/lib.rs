@@ -7,6 +7,7 @@ use codex_utils_absolute_path::AbsolutePathBuf;
 use semver::Version;
 use serde::Deserialize;
 
+const FORK_ENTRY: &str = "codex-aarch64-apple-darwin";
 const BIN_DIRNAME: &str = "bin";
 const CODE_MODE_HOST_EXECUTABLE_NAME: &str = if cfg!(windows) {
     "codex-code-mode-host.exe"
@@ -149,6 +150,9 @@ impl InstallContext {
     }
 
     pub fn rg_command(&self) -> PathBuf {
+        if let Some(path) = self.fork_helper(PATH_DIRNAME, "rg") {
+            return path;
+        }
         if let Some(package_layout) = &self.package_layout
             && let Some(path_dir) = &package_layout.path_dir
         {
@@ -173,12 +177,38 @@ impl InstallContext {
     }
 
     pub fn code_mode_host_program(&self) -> PathBuf {
+        if let Some(path) = self.fork_helper(BIN_DIRNAME, CODE_MODE_HOST_EXECUTABLE_NAME) {
+            return path;
+        }
         // prefer the one packed under codex-resources
         self.bundled_resource(CODE_MODE_HOST_EXECUTABLE_NAME)
             .map_or_else(
                 || self.code_mode_host_program_from_exe(std::env::current_exe().ok().as_deref()),
                 AbsolutePathBuf::into_path_buf,
             )
+    }
+
+    // Homebrew links the root executable only. Never search its invocation
+    // directory, codex-resources overrides or PATH for a missing fork helper.
+    fn fork_helper(&self, directory: &str, name: &str) -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+        self.fork_helper_from_exe(&exe, directory, name)
+    }
+
+    fn fork_helper_from_exe(&self, exe: &Path, directory: &str, name: &str) -> Option<PathBuf> {
+        if exe.file_name()? != FORK_ENTRY {
+            return None;
+        }
+        let root = exe.parent()?;
+        let file = root.join(directory).join(name);
+        let valid = self.package_layout.as_ref().is_some_and(|layout| {
+            layout.package_dir.as_path() == root
+                && file.is_file()
+                && file.canonicalize().is_ok_and(|resolved| resolved == file)
+        });
+        // A file cannot have children. Use an absolute, unresolvable path
+        // so the existing host launcher reports its ordinary closed failure.
+        Some(if valid { file } else { exe.join(name) })
     }
 
     fn code_mode_host_program_from_exe(&self, current_exe: Option<&Path>) -> PathBuf {
@@ -233,6 +263,35 @@ impl CodexPackageLayout {
     fn from_exe(exe_path: &Path) -> Option<Self> {
         let canonical_exe = canonical_absolute_path(exe_path)?;
         let exe_dir = canonical_exe.parent()?;
+        if canonical_exe.file_name()? == FORK_ENTRY {
+            let manifest = exe_dir.join(PACKAGE_METADATA_FILENAME);
+            if manifest.as_path().is_symlink() {
+                return None;
+            }
+            let contents = std::fs::read(manifest).ok()?;
+            let meta = serde_json::from_slice::<serde_json::Value>(&contents).ok()?;
+            if meta["layoutVersion"] != 1
+                || meta["entrypoint"] != FORK_ENTRY
+                || meta["target"] != "aarch64-apple-darwin"
+                || meta["variant"] != "codex"
+                || meta["version"] != env!("CARGO_PKG_VERSION")
+                || meta["execServer"] != "bin/codex-exec-server"
+                || meta["pathDir"] != PATH_DIRNAME
+                || meta["resourcesDir"] != RESOURCES_DIRNAME
+            {
+                return None;
+            }
+            let local_dir = |name: &str| {
+                let path = exe_dir.join(name);
+                (path.is_dir() && !path.as_path().is_symlink()).then_some(path)
+            };
+            return Some(Self {
+                bin_dir: local_dir(BIN_DIRNAME)?,
+                resources_dir: local_dir(RESOURCES_DIRNAME),
+                path_dir: local_dir(PATH_DIRNAME),
+                package_dir: exe_dir,
+            });
+        }
         // WinGet preserves a target-qualified executable at the package root.
         // Only recognize that layout when metadata names this exact executable.
         #[cfg(windows)]

@@ -516,3 +516,46 @@ fn brew_is_detected_on_macos_prefixes() {
 
 #[path = "bundle_tests.rs"]
 mod bundle_tests;
+
+#[test]
+#[cfg(unix)]
+fn patched_fork_resolves_physical_package_and_rejects_missing_or_linked_helpers()
+-> std::io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let exe = root.join(FORK_ENTRY);
+    let link = root.join("codex");
+    fs::write(&exe, "")?;
+    symlink(&exe, &link)?;
+    for dir in [BIN_DIRNAME, PATH_DIRNAME, RESOURCES_DIRNAME] {
+        fs::create_dir(root.join(dir))?;
+    }
+    let load = || InstallContext::from_exe(true, Some(&link), None);
+    let host = root.join("bin/codex-code-mode-host");
+    let rg = root.join("codex-path/rg");
+    fs::write(&host, "")?;
+    fs::write(&rg, "")?;
+    let resolved =
+        || load().fork_helper_from_exe(&exe, BIN_DIRNAME, CODE_MODE_HOST_EXECUTABLE_NAME);
+    assert!(!resolved().unwrap().exists());
+    let manifest = root.join(PACKAGE_METADATA_FILENAME);
+    let metadata = serde_json::json!({
+        "layoutVersion":1,"entrypoint":FORK_ENTRY,"target":"aarch64-apple-darwin",
+        "version":env!("CARGO_PKG_VERSION"),"variant":"codex","resourcesDir":"codex-resources",
+        "pathDir":"codex-path","execServer":"bin/codex-exec-server"
+    });
+    fs::write(&manifest, metadata.to_string())?;
+    assert_eq!(resolved(), Some(host.clone()));
+    assert_eq!(
+        load().fork_helper_from_exe(&exe, PATH_DIRNAME, "rg"),
+        Some(rg)
+    );
+    fs::remove_file(&host)?;
+    assert!(!resolved().unwrap().exists());
+    symlink(&exe, &host)?;
+    assert!(!resolved().unwrap().exists());
+    fs::write(&manifest, metadata.to_string().replace("bin/", "../"))?;
+    assert_eq!(load().package_layout, None);
+    Ok(())
+}
