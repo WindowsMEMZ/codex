@@ -8,7 +8,7 @@
   "zip_sha256": "43b3707781386989bac39ea6aaa3b224a6cff3c738b250ed506143dbfc812593",
   "sums_sha256": "c25871965286ec132e559211257805e5f774e29391e7bc8206a7d3a2dd2d0572",
   "binary_sha256": "717a152c1278e4e490087b7573092b064de8f73a28cddca5dbfe7365431ae8cf",
-  "mode": "audit",
-  "team": null,
-  "leaf_sha256": null
+  "mode": "sign",
+  "team": "B57D8PP775",
+  "leaf_sha256": "01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15"
 }
