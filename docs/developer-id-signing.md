@@ -1,0 +1,55 @@
+# Developer ID signing for the Apple Silicon CLI
+
+Use only `WindowsMEMZ/codex`, branch `refs/heads/release-helper/signing`.
+The initial commit is locked for audit. The deployment environment
+`developer-id-signing` must allow this exact branch only, with no tags.
+Restrict writes to trusted maintainers, prevent deletion and force pushes,
+and review all workflows on the branch. Keep both secrets
+`DEVELOPER_ID_P12_BASE64` (single-line Base64) and
+`DEVELOPER_ID_P12_PASSWORD` exclusively in this Environment. Never log
+them or put them in source, repository secrets, build jobs, caches or artifacts.
+
+## Preparing a release
+
+1. Follow the CLI maintenance guide on the candidate branch. Review the source,
+   native build workflow and regression results. Check for tag and draft conflicts.
+   The ordinary macOS build executes candidate code without the signing environment.
+2. Review `.github/signing/request.json` against the precise source SHA,
+   version, native run, attempt, job, artifact ID, original ZIP and binary SHA-256.
+   Set the expected public Team ID and SHA-256 fingerprint of the Developer ID
+   Application leaf certificate. Check the helper's pinned hashes and regression
+   script versions. Test without keys first.
+
+   ```sh
+   (cd .github/signing && python3 -I -B test_guard.py)
+   python3 -I -B scripts/test-signed-handoff.py
+   ```
+
+3. Only after review, set mode to `sign` and unlock the workflow for the
+   approved candidate. Require a protected signing ref. The first push attempt
+   checks the original build twice. Only the isolated signing step receives
+   the P12 and password. It imports into a temporary keychain, signs without
+   executing the CLI, then deletes the keychain and restores the search list.
+   Check `com.windowsmemz.codex`, Developer ID, Team ID, the designated
+   requirement, hardened runtime, trusted timestamp and signature. A fresh
+   runner without the environment must verify and run the staged signed ZIP.
+   Skipped or failed signing or regression jobs block publication.
+4. Record the signed artifact under `signed-arm64-<candidate>`. The
+   read-only preflight takes a reviewed JSON object with keys `candidate`,
+   `signer` (signing workflow SHA), `version`, `run`, `artifact`, `team`,
+   `leaf_sha256`, `zip` and `binary`. Use signed SHA-256 values and numeric IDs.
+
+   ```sh
+   python3 -I -B scripts/verify-signed-handoff.py pins.json codex-aarch64-apple-darwin.zip
+   ```
+
+5. Before first signed publication, adapt the separate `release-helper/arm64`
+   workflow to enforce these signed provenance checks and retain its existing
+   immutable tag, draft, Mach-O and asset checks. Tag the tested CLI source.
+   Upload the signed ZIP byte for byte and its checksum. Verify public assets
+   and Latest before updating the Tap. Require an actual macOS upgrade, binary
+   digest, signature identity and all CLI regressions. Re-lock signing after use.
+
+Stable code identity can help Keychain recognize updates. Existing access rules
+and first-use prompts remain under macOS control. This procedure does not
+notarize the binary, grant Keychain access or change Gatekeeper settings.
