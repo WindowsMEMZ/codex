@@ -33,25 +33,47 @@ jobs:
         with:
           target: aarch64-apple-darwin
       - run: python3 .github/scripts/prebuilt_v8_source.py
+      - name: Stage pinned upstream runtime libraries and notices
+        run: |
+          set -euo pipefail
+          curl -qfsSL --retry 4 --retry-all-errors -o "$RUNNER_TEMP/upstream.tgz" \
+            https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-package-aarch64-apple-darwin.tar.gz
+          python3 -I scripts/windowsmemz/package.py prepare "$RUNNER_TEMP/upstream.tgz" payload "$RUNNER_TEMP/pc"
+          export PKG_CONFIG_LIBDIR="$RUNNER_TEMP/pc"
+          pkg-config --libs gstreamer-1.0 gstreamer-app-1.0 gstreamer-audio-1.0
+          echo "PKG_CONFIG_LIBDIR=$PKG_CONFIG_LIBDIR" >> "$GITHUB_ENV"
       - name: Compile and smoke test the CLI
         working-directory: codex-rs
         run: |
           set -euo pipefail
           rustc -Vv
-          cargo build --release --locked --target aarch64-apple-darwin -p codex-cli --bin codex
+          target=aarch64-apple-darwin
+          cargo rustc --release --locked --target "$target" -p codex-voice-host --bin codex-voice-host \
+            -- -C link-arg=-Wl,-rpath,@executable_path/../lib
+          cargo build --release --locked --target "$target" \
+            -p codex-cli --bin codex -p codex-code-mode-host --bin codex-code-mode-host \
+            -p codex-exec-server-cli --bin codex-exec-server
+          build="target/$target/release"
+          python3 -I ../scripts/windowsmemz/package.py finish "$build" ../payload "$GITHUB_SHA"
+          cd ../payload
           bin=codex-aarch64-apple-darwin
-          cp target/aarch64-apple-darwin/release/codex "$bin"
-          test "$(lipo -archs "$bin")" = arm64
-          codesign --verify --verbose "$bin"
+          for exe in "$bin" bin/codex-code-mode-host bin/codex-exec-server codex-resources/voice/bin/codex-voice-host; do
+            test "$(lipo -archs "$exe")" = arm64
+            codesign --verify --strict "$exe"
+          done
           test "$(./"$bin" --version)" = "codex-cli ${GITHUB_REF_NAME#patched/rust-v}"
           python3 ../scripts/test-fork-update.py "./$bin" "${GITHUB_REF_NAME#patched/rust-v}"
           ./"$bin" --help > /dev/null
-          shasum -a 256 "$bin" > "$bin.sha256"
-          shasum -a 256 -c "$bin.sha256"
+          bin/codex-code-mode-host --help >/dev/null
+          bin/codex-exec-server --version
+          test "$(codex-resources/voice/bin/codex-voice-host --build-commit)" = "$GITHUB_SHA"
+          otool -L codex-resources/voice/bin/codex-voice-host
+          codex-path/rg --version
+          shasum -a 256 -c SHA256SUMS
+          shasum -a 256 SHA256SUMS
+          head -3 SHA256SUMS
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: codex-arm64-${{ github.sha }}
           if-no-files-found: error
-          path: |
-            codex-rs/codex-aarch64-apple-darwin
-            codex-rs/codex-aarch64-apple-darwin.sha256
+          path: payload/

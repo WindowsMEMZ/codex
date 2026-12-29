@@ -13,7 +13,7 @@ The fork uses the same release name for a **different commit**. Keep upstream ta
 | iTerm2 scrollback | `035d893d7d`, `14fb16cead`, `c152ec2d8b` | Send local preview pixels as one bounded inline PNG per history row. |
 | Fork updates | `b7f8076d94`, `52a6cbf96a` | Use the public Tap for installed Casks and manual fork Releases elsewhere. |
 | Local startup | `a5b49490ae` | Use the patched embedded server for ordinary local chat. Cloud, explicit remote endpoints and agents overview keep upstream routing. |
-| Packaging | `546feb40de`, `4cbe511fe6`, `564cc3f53c` | Align local workspace versions with the release manifest. Build only the CLI. Detach upstream signing and publishing from tag pushes. |
+| Packaging | `546feb40de`, `4cbe511fe6`, `564cc3f53c` | Align local workspace versions with the release manifest. Use a separate native build. Detach upstream signing and publishing from tag pushes. |
 
 Set `CODEX_PATCHED_USE_DAEMON=1` to restore upstream daemon discovery. An independently
 installed daemon may lack both core patches. The CLI refuses `/continue` outside its embedded
@@ -119,9 +119,37 @@ at least 200 ms between arrivals. Very short responses and oversized
 chunks may show no value. The rate resets at item boundaries, on interruption
 and after 1.5 seconds without output. No text goes to a tokenizer service.
 
+## Apple Silicon runtime package
+
+Starting with `0.180.0-wmemz.4`, keep the entire ZIP together in its own
+trusted directory. For a manual installation, extract with `ditto -x -k`
+and link `codex` to the absolute path of `codex-aarch64-apple-darwin`.
+Do not move or rename the executable alone. Homebrew keeps the same Cask
+entrypoint so the .3 CLI can run `codex update`.
+
+The fork uses the root entrypoint in `codex-package.json` and the upstream
+`bin/codex-code-mode-host`, `bin/codex-exec-server`, `codex-path/rg` and
+`codex-resources/voice` paths. Resolve the physical executable before locating
+the helpers. Never search PATH for a missing Code Mode host. Code Mode policy,
+approvals and sandbox behavior stay in force.
+
+For each new upstream version, verify its official Apple Silicon package
+archive digest and compare every file with `scripts/windowsmemz/upstream-macos.json`.
+Review all changes including library versions, dependencies, entitlements,
+notices and licenses. Update the archive, version and linking pins in
+`scripts/windowsmemz/package.py` and the build workflow. Compile the CLI,
+Code Mode, executor and voice host from the same candidate. Preserve upstream
+ripgrep. Sign the four first-party executables separately, plus only the private
+voice libraries and plugins that must share the hardened host's Team ID.
+Retain the upstream source receipt and refresh the signed runtime digests.
+Require exact inventory, signed hashes, clean Apple Silicon tests including
+Code Mode execution through the CLI, and a real previous-to-current Tap upgrade.
+Keep secrets out of both build and regression jobs. The unsigned staging ZIP
+is never a release asset.
+
 ## Update and verify
 
-Start the next stable release with `previous=rust-v0.180.0-wmemz.3`.
+Start the next stable release with `previous=rust-v0.180.0-wmemz.4`.
 This status and signing hotfix starts at the previous release
 `c25132782d02784d652881eca40b8d4079e58b57`. Keep tags and assets immutable.
 Use the original upstream tag for the next stable and set `VERSION` in
