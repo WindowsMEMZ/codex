@@ -53,6 +53,7 @@ jobs:
               "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
           done
           echo "b3bd75736c3d071caac8e336eec04482833ca4284a178c27a9350447b41c9b25  guard.py" | shasum -a 256 -c -
+          echo "2ff3024ff595e2691dbfc20ca61d999be03d61f7f70338a811ce27b2685dfc6b  request.json" | shasum -a 256 -c -
       - &fixtures
         name: Exercise signing checks with inert fixtures and no credentials
         shell: bash
@@ -72,16 +73,16 @@ jobs:
         run: python3 -I -B guard.py prepare
 
   sign:
-    # Production is deliberately locked. Remove the literal false only after owner approval,
-    # branch protection and Environment deployment restrictions have been independently checked.
+    # Owner-approved source and exact audited request. Lock again after staging.
     if: >-
-      false && needs.inspect.result == 'success' && needs.inspect.outputs.mode == 'sign' &&
+      needs.inspect.outputs.head == '1d7582504c5f81af3614dc2552235045be88866a' &&
+      needs.inspect.result == 'success' && needs.inspect.outputs.mode == 'sign' &&
       github.ref_protected && github.ref == 'refs/heads/release-helper/signing' &&
       github.event_name == 'push' && github.repository == 'WindowsMEMZ/codex' &&
       github.workflow_sha == github.sha && github.run_attempt == 1
     needs: inspect
     environment: developer-id-signing
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 15
     outputs:
       artifact: ${{ steps.stage.outputs.artifact-id }}
