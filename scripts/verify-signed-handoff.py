@@ -60,8 +60,15 @@ def validate(pins, get):
     body = get("contents/.github/signing/request.json?ref=" + pins["signer"])
     request = json.loads(base64.b64decode(body["content"]))
     check(request["mode"] == "sign" and request["head"] == pins["candidate"]
-          and request["team"] == pins["team"] and request["leaf_sha256"] == pins["leaf_sha256"]
+          and (request["team"], request["leaf_sha256"]) in (
+              ("environment", "environment"), (pins["team"], pins["leaf_sha256"]))
           and request["version"] == pins["version"], "signing request")
+    # GitHub expands this clean-host step title from the isolated signer's
+    # public outputs. Require the exact identity, leaf and binary it verified.
+    if request["team"] == "environment":
+        expected = f"Verify Developer ID {pins['team']} leaf {pins['leaf_sha256']} binary {pins['binary']}"
+        regression, = [j for j in jobs["jobs"] if j["name"] == "regression"]
+        check(any(step["name"] == expected for step in regression["steps"]), "verified public identity")
     check(request["binary_sha256"] != pins["binary"] and request["zip_sha256"] != pins["zip"]
           and request["artifact"] != pins["artifact"], "unsigned pins")
     source = get("git/ref/heads/patched/rust-v" + pins["version"])

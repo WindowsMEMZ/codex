@@ -16,8 +16,11 @@ them or put them in source, repository secrets, build jobs, caches or artifacts.
    The ordinary macOS build executes candidate code without the signing environment.
 2. Review `.github/signing/request.json` against the precise source SHA,
    version, native run, attempt, job, artifact ID, original ZIP and binary SHA-256.
-   Set the expected public Team ID and SHA-256 fingerprint of the Developer ID
-   Application leaf certificate. Check the helper's pinned hashes and regression
+   For this owner's Environment set both `team` and `leaf_sha256` to
+   `environment`. The isolated job requires exactly one valid Developer ID
+   Application identity from that Environment's P12. It passes only the public
+   team and fingerprint to both verification steps. To pre-pin an identity
+   instead, supply its Team ID and lowercase leaf SHA-256 together. Check the helper's pinned hashes and regression
    script versions. Test without keys first.
 
    ```sh
@@ -26,13 +29,15 @@ them or put them in source, repository secrets, build jobs, caches or artifacts.
    ```
 
 3. Only after review, set mode to `sign` and unlock the workflow for the
-   approved candidate. Require a protected signing ref. The first push attempt
-   checks the original build twice. Only the isolated signing step receives
+   approved candidate. Require a protected signing ref. On the first push attempt, Ubuntu checks provenance
+   and archive integrity. A separate Intel Mac repeats the checks, tests
+   temporary keychain cleanup with invalid input, and verifies the arm64
+   ad hoc signature before the signing step can receive credentials. Only the isolated signing step receives
    the P12 and password. It imports into a temporary keychain, signs without
    executing the CLI, then deletes the keychain and restores the search list.
    Check `com.windowsmemz.codex`, Developer ID, Team ID, the designated
    requirement, hardened runtime, trusted timestamp and signature. A fresh
-   runner without the environment must verify and run the staged signed ZIP.
+   Apple Silicon runner without the environment must verify and run the staged signed ZIP.
    Skipped or failed signing or regression jobs block publication.
 4. Record the signed artifact under `signed-arm64-<candidate>`. The
    read-only preflight takes a reviewed JSON object with keys `candidate`,

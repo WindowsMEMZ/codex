@@ -69,6 +69,16 @@ class Handoff(unittest.TestCase):
             with self.subTest(key=key), patch.dict(record, {key: value}), self.assertRaises(ValueError):
                 handoff.validate(self.pins, self.get)
 
+    def test_environment_identity(self):
+        self.request.update(team="environment", leaf_sha256="environment")
+        p = self.pins
+        step = self.jobs[2]["steps"][0]
+        step["name"] = f"Verify Developer ID {p['team']} leaf {p['leaf_sha256']} binary {p['binary']}"
+        self.assertEqual(handoff.validate(p, self.get), self.artifact)
+        for key in ("team", "leaf_sha256", "binary"):
+            with patch.dict(step, name=step["name"].replace(p[key], "other")), self.assertRaises(ValueError):
+                handoff.validate(p, self.get)
+
     def test_local_zip(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "test.zip"

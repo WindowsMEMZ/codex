@@ -18,12 +18,12 @@ jobs:
   inspect:
     if: >-
       github.repository == 'WindowsMEMZ/codex' && github.repository_id == '1513835207' &&
-      github.actor_id == '45706356' && github.triggering_actor == 'WindowsMEMZ' &&
+      github.ref_protected && github.actor_id == '45706356' && github.triggering_actor == 'WindowsMEMZ' &&
       github.event_name == 'push' && !github.event.deleted && !github.event.forced &&
       github.ref == 'refs/heads/release-helper/signing' &&
       github.workflow_ref == 'WindowsMEMZ/codex/.github/workflows/developer-id-signing.yml@refs/heads/release-helper/signing' &&
       github.workflow_sha == github.sha
-    runs-on: macos-15-intel
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       mode: ${{ steps.inspect.outputs.mode }}
@@ -39,6 +39,8 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          test "$GITHUB_REF_PROTECTED" = true
+          echo "Protected signing branch verified"
           # Apple signing tools inspect arm64 Mach-O files without executing them.
           # Only the regression job runs the CLI, on a separate Apple Silicon Mac.
           if [[ "$GITHUB_JOB" == regression ]]; then
@@ -50,8 +52,9 @@ jobs:
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
           done
-          echo "aa98e5c6c362edcf447a2e9867d2f07991b3c8e1ff2801d1c80860a9abf7ee8c  guard.py" | shasum -a 256 -c -
-      - name: Exercise acceptance, rejection and temporary keychain cleanup without credentials
+          echo "b3bd75736c3d071caac8e336eec04482833ca4284a178c27a9350447b41c9b25  guard.py" | shasum -a 256 -c -
+      - &fixtures
+        name: Exercise signing checks with inert fixtures and no credentials
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,10 +62,10 @@ jobs:
           set -euo pipefail
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/WindowsMEMZ/codex/contents/.github/signing/test_guard.py?ref=$GITHUB_SHA" > test_guard.py
-          echo "3ef6db6b941e7131b68c0905962c92e1cf6791a0acdaaf5cdcdd8797151377e0  test_guard.py" | shasum -a 256 -c -
+          echo "e3f69076fabc8818b53d74e1448d4dc61df1d1145feeef6dd6da92da4f828fbd  test_guard.py" | shasum -a 256 -c -
           unset GH_TOKEN
           python3 -I -B test_guard.py
-      - name: Check exact successful build, branch, version guard, ZIP, Mach-O and ad hoc signature
+      - name: Check exact successful build, branch, version guard, ZIP and Mach-O
         id: inspect
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,19 +87,26 @@ jobs:
       artifact: ${{ steps.stage.outputs.artifact-id }}
       zip: ${{ steps.stage.outputs.artifact-digest }}
       binary: ${{ steps.verify.outputs.binary }}
+      team: ${{ steps.identity.outputs.team }}
+      leaf: ${{ steps.identity.outputs.leaf }}
     steps:
       - *bootstrap
-      - name: Independently revalidate the exact candidate on the isolated runner
+      - *fixtures
+      - name: Independently revalidate the exact candidate and ad hoc signature on the isolated Mac
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I -B guard.py prepare
       - name: Sign using a disposable private keychain
+        id: identity
         env:
           DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
         run: python3 -I -B guard.py sign
       - name: Verify after keychain deletion and calculate the signed executable digest
         id: verify
+        env:
+          SIGNING_TEAM: ${{ steps.identity.outputs.team }}
+          SIGNING_LEAF: ${{ steps.identity.outputs.leaf }}
         run: python3 -I -B guard.py verify
       - name: Stage only the signed executable and its checksum
         id: stage
@@ -115,9 +125,11 @@ jobs:
     timeout-minutes: 25
     steps:
       - *bootstrap
-      - name: Verify the exact signed artifact and the Developer ID requirement on a clean runner
+      - name: Verify Developer ID ${{ needs.sign.outputs.team }} leaf ${{ needs.sign.outputs.leaf }} binary ${{ needs.sign.outputs.binary }}
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNING_TEAM: ${{ needs.sign.outputs.team }}
+          SIGNING_LEAF: ${{ needs.sign.outputs.leaf }}
           SIGNED_ID: ${{ needs.sign.outputs.artifact }}
           SIGNED_ZIP: ${{ needs.sign.outputs.zip }}
           SIGNED_BINARY: ${{ needs.sign.outputs.binary }}
@@ -126,17 +138,19 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.inspect.outputs.version }}
+          SOURCE: ${{ needs.inspect.outputs.head }}
         run: |
           set -euo pipefail
           cli="$PWD/payload/codex-aarch64-apple-darwin"
           test "$("$cli" --version)" = "codex-cli $VERSION"
           "$cli" --help >/dev/null
           for file in test-patched-cli.py test-fork-update.py; do
-            curl -qfsS --retry 3 -o "$file" "https://raw.githubusercontent.com/WindowsMEMZ/codex/$GITHUB_SHA/scripts/$file"
+            curl -qfsS --retry 3 -o "$file" "https://raw.githubusercontent.com/WindowsMEMZ/codex/$SOURCE/scripts/$file"
           done
-          echo "cd1a10bbca9873252c104f10528e2f7993aa73354a108e59842e79293243e6f6  test-patched-cli.py" | shasum -a 256 -c -
+          echo "89bf784a86201ac37f1842a4faf504619a7198595b8b4c28d54189fd515f376b  test-patched-cli.py" | shasum -a 256 -c -
           echo "fefb541dd5db96eb07b5eaceed8821e5d6d5eed2e13675f4d5e49bbea257b386  test-fork-update.py" | shasum -a 256 -c -
           python3 -I -B test-fork-update.py "$cli" "$VERSION"
+          python3 -I -B test-patched-cli.py "$cli" --status --term xterm
           for mode in custom iterm apple custom-ansi ansi; do
             python3 -I -B test-patched-cli.py "$cli" --preview "$mode"
           done

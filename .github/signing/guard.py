@@ -53,12 +53,17 @@ def valid_request(p):
     for field in ("run", "attempt", "job", "artifact"):
         require(type(p[field]) is int and p[field] > 0, "build ID")
     for field in ("zip_sha256", "binary_sha256"):
+        if p["mode"] == "audit" and field == "binary_sha256" and p[field] == "discover":
+            continue
         require(re.fullmatch("[a-f0-9]{64}", p[field]), "digest")
     if p["mode"] == "audit":
         require(p["team"] is None and p["leaf_sha256"] is None, "audit identity")
     else:
-        require(re.fullmatch("[A-Z0-9]{10}", p["team"] or ""), "Team ID")
-        require(re.fullmatch("[a-f0-9]{64}", p["leaf_sha256"] or ""), "leaf fingerprint")
+        if p["team"] == "environment":
+            require(p["leaf_sha256"] == "environment", "mixed identity sources")
+        else:
+            require(re.fullmatch("[A-Z0-9]{10}", p["team"] or ""), "Team ID")
+            require(re.fullmatch("[a-f0-9]{64}", p["leaf_sha256"] or ""), "leaf fingerprint")
         require(p["version"] not in {"0.180.0", "0.180.0-wmemz.1", "0.180.0-wmemz.2"},
                 "already released version")
 
@@ -100,7 +105,13 @@ def unpack(archive, folder, zip_hash, binary_hash):
             require(stat.S_IFMT(mode) in (0, stat.S_IFREG) and not info.flag_bits & 1, "ZIP type")
             require(0 < info.file_size <= (MAX if info.filename == BINARY else 160), "ZIP size")
         require(src.getinfo(BINARY).external_attr >> 16 & stat.S_IXUSR, "ZIP permissions")
-        require(src.read(BINARY + ".sha256") == f"{binary_hash}  {BINARY}\n".encode(), "checksum file")
+        checksum = src.read(BINARY + ".sha256")
+        if binary_hash == "discover":
+            # An audit may derive this public pin from an already SHA-256 pinned
+            # ZIP. A production request must independently pin both digests.
+            binary_hash = checksum[:64].decode("ascii")
+            require(re.fullmatch("[a-f0-9]{64}", binary_hash), "audit digest")
+        require(checksum == f"{binary_hash}  {BINARY}\n".encode(), "checksum file")
         with src.open(BINARY) as source, exe.open("xb") as dest:
             shutil.copyfileobj(source, dest)
     require(digest(exe) == binary_hash, "executable checksum")
@@ -135,7 +146,8 @@ def prepare(p, folder):
                 "existing release tag")
     folder.mkdir(mode=0o700)
     exe = fetch(artifact, folder, p["zip_sha256"], p["binary_sha256"])
-    check_unsigned(exe)
+    if sys.platform == "darwin":
+        check_unsigned(exe)
     print("Verified native build", p["run"], p["attempt"], p["head"], p["version"], digest(exe))
 
 
@@ -156,16 +168,26 @@ def check_unsigned(exe):
 
 
 def identity(listing, certs, p):
-    # security reports SHA-1 identity selectors. Also require the independently pinned SHA-256.
+    # The owner chose the sole valid Developer ID Application in this Environment.
+    # security uses SHA-1 selectors. Resolve the matching public SHA-256 as well.
     matches = re.findall(r'^\s*\d+\) ([0-9A-Fa-f]{40}) "([^"]+)"\s*$', listing, re.M)
     require(len(matches) == 1, "need one valid code signing identity")
     selector, name = matches[0]
-    require(name.startswith("Developer ID Application: ") and name.endswith(f" ({p['team']})"),
-            "certificate type or Team ID")
+    match = re.fullmatch(r"Developer ID Application: .+ \(([A-Z0-9]{10})\)", name)
+    require(match, "certificate type or Team ID")
+    team = match[1]
     pairs = re.findall(r"SHA-256 hash:\s*([A-Fa-f0-9]{64})\s+SHA-1 hash:\s*([A-Fa-f0-9]{40})", certs)
-    require((p["leaf_sha256"], selector.lower()) in [(a.lower(), b.lower()) for a, b in pairs],
-            "certificate fingerprint")
-    return selector
+    leaves = [a.lower() for a, b in pairs if b.lower() == selector.lower()]
+    require(len(leaves) == 1, "ambiguous certificate fingerprint")
+    validate_public_identity(p, team, leaves[0])
+    return selector, team, leaves[0]
+
+
+def validate_public_identity(p, team, leaf):
+    require(re.fullmatch("[A-Z0-9]{10}", team) and re.fullmatch("[a-f0-9]{64}", leaf),
+            "invalid public identity")
+    require((p["team"], p["leaf_sha256"]) in (("environment", "environment"), (team, leaf)),
+            "identity mismatch")
 
 
 def check_details(details, dr, team):
@@ -204,7 +226,7 @@ def verify_signature(exe, team, leaf_sha256):
 
 def import_and_sign(exe, p, encoded, password, parent):
     require(encoded and password, "missing signing secrets")
-    raw = base64.b64decode(encoded, validate=True)
+    raw = base64.b64decode("".join(encoded.split()), validate=True)
     require(0 < len(raw) < 48000, "invalid PKCS#12 size")
     old = shlex.split(system(SEC, "list-keychains", "-d", "user"))
     require(old, "empty initial keychain search list")
@@ -222,12 +244,14 @@ def import_and_sign(exe, p, encoded, password, parent):
                 system(SEC, "import", p12, "-k", kc, "-P", password, "-T", CODESIGN, "-f", "pkcs12")
             finally:
                 p12.unlink(missing_ok=True)
-            selector = identity(system(SEC, "find-identity", "-v", "-p", "codesigning", kc),
-                                system(SEC, "find-certificate", "-a", "-Z", kc), p)
+            selector, team, leaf = identity(
+                system(SEC, "find-identity", "-v", "-p", "codesigning", kc),
+                system(SEC, "find-certificate", "-a", "-Z", kc), p)
             system(SEC, "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", lock, kc)
             require(digest(exe) == p["binary_sha256"], "input changed before signing")
             system(CODESIGN, "--force", "--keychain", kc, "--sign", selector,
                    "--identifier", IDENTIFIER, "--timestamp", "--options", "runtime", exe)
+            return team, leaf
         finally:
             try:
                 if kc.exists():
@@ -250,8 +274,22 @@ def main():
     require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_REF"] == REF
             and os.environ["GITHUB_ACTOR_ID"] == "45706356"
             and os.environ["GITHUB_TRIGGERING_ACTOR"] == "WindowsMEMZ"
-            and os.environ["GITHUB_EVENT_NAME"] == "push" and platform.machine() == ("arm64" if action == "regression" else "x86_64")
-            and sys.platform == "darwin", "runner context")
+            and os.environ["GITHUB_EVENT_NAME"] == "push", "runner context")
+    role = os.environ["GITHUB_JOB"]
+    allowed = {"inspect": ("prepare",), "sign": ("prepare", "sign", "verify"),
+               "regression": ("regression",)}
+    require(role in allowed and action in allowed[role], "job role")
+    if role == "inspect":
+        require(sys.platform == "linux" and platform.machine() == "x86_64", "inspection host")
+    elif role == "sign":
+        require(sys.platform == "darwin" and platform.machine() == "x86_64"
+                and os.environ["GITHUB_REF_PROTECTED"] == "true"
+                and os.environ["GITHUB_RUN_ATTEMPT"] == "1", "signer host")
+    else:
+        require(sys.platform == "darwin" and platform.machine() == "arm64", "regression host")
+    if action in ("verify", "regression"):
+        team, leaf = os.environ["SIGNING_TEAM"], os.environ["SIGNING_LEAF"]
+        validate_public_identity(p, team, leaf)
     folder = Path("payload")
     exe = folder / BINARY
     if action == "prepare":
@@ -263,10 +301,11 @@ def main():
         password = os.environ.pop("DEVELOPER_ID_P12_PASSWORD", "")
         require(digest(exe) == p["binary_sha256"] and not exe.is_symlink(), "changed input")
         check_unsigned(exe)
-        import_and_sign(exe, p, encoded, password, Path.cwd())
+        team, leaf = import_and_sign(exe, p, encoded, password, Path.cwd())
+        emit(team=team, leaf=leaf)
     elif action == "verify":
         require(p["mode"] == "sign", "signing disabled")
-        verify_signature(exe, p["team"], p["leaf_sha256"])
+        verify_signature(exe, team, leaf)
         result = digest(exe)
         require(result != p["binary_sha256"], "unchanged signature")
         exe.chmod(0o755)
@@ -280,6 +319,8 @@ def main():
         sha = os.environ["GITHUB_SHA"]
         expected = os.environ["SIGNED_ZIP"].removeprefix("sha256:")
         binary = os.environ["SIGNED_BINARY"]
+        require(re.fullmatch("[a-f0-9]{64}", binary) and re.fullmatch("[a-f0-9]{64}", expected),
+                "missing signed digests")
         require(signed["id"] == int(os.environ["SIGNED_ID"])
                 and origin["head_branch"] == REF.removeprefix("refs/heads/")
                 and origin["id"] == int(os.environ["GITHUB_RUN_ID"]) and origin["head_sha"] == sha
@@ -288,8 +329,9 @@ def main():
                 and signed["digest"] == "sha256:" + expected and not signed["expired"], "signed artifact")
         folder.mkdir(mode=0o700)
         exe = fetch(signed, folder, expected, binary)
-        verify_signature(exe, p["team"], p["leaf_sha256"])
+        verify_signature(exe, team, leaf)
         exe.chmod(0o755)
+        print("Developer ID Application, Team ID", team, "leaf SHA256", leaf)
         print("Signed artifact", signed["id"], "ZIP SHA256", expected, "binary SHA256", binary)
     else:
         raise Rejected("unknown action")

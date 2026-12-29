@@ -33,6 +33,13 @@ class Checks(unittest.TestCase):
                 guard.valid_request(dict(P, **{field: bad}))
         fake = dict(P, mode="sign", team=TEAM, leaf_sha256=LEAF, version="1.2.3")
         guard.valid_request(fake)
+        guard.valid_request(dict(fake, mode="audit", team=None, leaf_sha256=None,
+                                 binary_sha256="discover"))
+        with self.assertRaises(guard.Rejected):
+            guard.valid_request(dict(fake, binary_sha256="discover"))
+        guard.valid_request(dict(fake, team="environment", leaf_sha256="environment"))
+        with self.assertRaises(guard.Rejected):
+            guard.valid_request(dict(fake, team="environment"))
         for overrides in (dict(team=None), dict(leaf_sha256=None), dict(version="0.180.0-wmemz.2")):
             with self.assertRaises(guard.Rejected):
                 guard.valid_request({**fake, **overrides})
@@ -88,6 +95,9 @@ class Checks(unittest.TestCase):
                 args = (archive, root, "" if case == "zip" else guard.digest(archive), sha)
                 if case == "good":
                     self.assertEqual(guard.unpack(*args).read_bytes(), data)
+                    audit = root / "audit"
+                    audit.mkdir()
+                    self.assertEqual(guard.unpack(archive, audit, guard.digest(archive), "discover").read_bytes(), data)
                 else:
                     with self.assertRaises(guard.Rejected):
                         guard.unpack(*args)
@@ -97,7 +107,17 @@ class Checks(unittest.TestCase):
         entry = f'  1) {SELECTOR} "{subject}"\n'
         cert = f"SHA-256 hash: {LEAF}\nSHA-1 hash: {SELECTOR}"
         request = dict(team=TEAM, leaf_sha256=LEAF)
-        self.assertEqual(guard.identity(entry, cert, request), SELECTOR)
+        self.assertEqual(guard.identity(entry, cert, request), (SELECTOR, TEAM, LEAF))
+        automatic = dict(team="environment", leaf_sha256="environment")
+        self.assertEqual(guard.identity(entry, cert, automatic), (SELECTOR, TEAM, LEAF))
+        for listing, fingerprints in [(entry * 2, cert), (entry, cert + "\n" + cert),
+                                      (entry.replace("Application", "Installer"), cert),
+                                      (entry.replace(TEAM, "invalid"), cert), (entry, "")]:
+            with self.assertRaises(guard.Rejected):
+                guard.identity(listing, fingerprints, automatic)
+        for team, leaf in [(TEAM + "\n", LEAF), ("", LEAF), (TEAM, "x")]:
+            with self.assertRaises(guard.Rejected):
+                guard.validate_public_identity(automatic, team, leaf)
         for listing, fingerprints in [(entry * 2, cert), (entry, cert.replace(LEAF, "0" * 64)),
                                       (entry.replace(TEAM, "OTHERT1234"), cert),
                                       (entry.replace("Application", "Installer"), cert)]:
