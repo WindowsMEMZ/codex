@@ -48,8 +48,8 @@ them or put them in source, repository secrets, build jobs, caches or artifacts.
    python3 -I -B scripts/verify-signed-handoff.py pins.json codex-aarch64-apple-darwin.zip
    ```
 
-5. Before first signed publication, adapt the separate `release-helper/arm64`
-   workflow to enforce these signed provenance checks and retain its existing
+5. Use the separate `release-helper/arm64`
+   workflow with the same signed provenance checks and the existing
    immutable tag, draft, Mach-O and asset checks. Tag the tested CLI source.
    Upload the signed ZIP byte for byte and its checksum. Verify public assets
    and Latest before updating the Tap. Require an actual macOS upgrade, binary
@@ -58,3 +58,20 @@ them or put them in source, repository secrets, build jobs, caches or artifacts.
 Stable code identity can help Keychain recognize updates. Existing access rules
 and first-use prompts remain under macOS control. This procedure does not
 notarize the binary, grant Keychain access or change Gatekeeper settings.
+
+
+## Closing the signing window
+
+After the signed artifact is staged, restore both the literal `false &&`
+in the signing condition and `"mode": "audit"` with null identity fields.
+Refresh the request hash. Keep the source SHA and both input digests in
+the audit record. Never sign twice to retry a downstream job. The original
+signing workflow commit and the exact signed artifact ID stay pinned in
+the publication workflow even after re-locking. Restore verification-only
+mode with read permissions on the publication branch after release.
+
+For `0.180.0-wmemz.3` the signing commit is
+`e1954d907750d1f5fa2623a158ba5d9026376f2e`, run
+[52512461309](https://github.com/WindowsMEMZ/codex/actions/runs/52512461309),
+artifact `18140123247`. Use the signed CLI source branch as the next patch
+baseline. Do not merge either helper into the product.

@@ -53,7 +53,7 @@ jobs:
               "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
           done
           echo "ab5931c54dc720b43e2d3229c2b455ea15efb41caaf947d0b3ced72b18fed109  guard.py" | shasum -a 256 -c -
-          echo "2ff3024ff595e2691dbfc20ca61d999be03d61f7f70338a811ce27b2685dfc6b  request.json" | shasum -a 256 -c -
+          echo "2ac4a1f4cfdb1ff4d67b69f3d8c8e73eabccedab5f0f965a6cdeed1c09a7a818  request.json" | shasum -a 256 -c -
       - &fixtures
         name: Exercise signing checks with inert fixtures and no credentials
         shell: bash
@@ -73,9 +73,9 @@ jobs:
         run: python3 -I -B guard.py prepare
 
   sign:
-    # Owner-approved source and exact audited request. Lock again after staging.
+    # Locked after staging. Review and pin a new build before enabling this job.
     if: >-
-      needs.inspect.outputs.head == '1d7582504c5f81af3614dc2552235045be88866a' &&
+      false && needs.inspect.outputs.head == '1d7582504c5f81af3614dc2552235045be88866a' &&
       needs.inspect.result == 'success' && needs.inspect.outputs.mode == 'sign' &&
       github.ref_protected && github.ref == 'refs/heads/release-helper/signing' &&
       github.event_name == 'push' && github.repository == 'WindowsMEMZ/codex' &&

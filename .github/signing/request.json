@@ -1,5 +1,5 @@
 {
-  "mode": "sign",
+  "mode": "audit",
   "version": "0.180.0-wmemz.3",
   "head": "1d7582504c5f81af3614dc2552235045be88866a",
   "run": 52492094387,
@@ -8,6 +8,6 @@
   "artifact": 18141195107,
   "zip_sha256": "3512d6359aa7e55cd90661c31bfc59b8a0cb7bf7f3abd0435a935f2c32bda30c",
   "binary_sha256": "d2c5a3c54ab0c64a91caca65fb6547938a8d7e44c962e36aae75732be7269aeb",
-  "team": "environment",
-  "leaf_sha256": "environment"
+  "team": null,
+  "leaf_sha256": null
 }
