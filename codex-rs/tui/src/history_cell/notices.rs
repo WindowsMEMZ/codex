@@ -40,9 +40,7 @@ impl HistoryCell for UpdateAvailableHistoryCell {
         } else {
             line![
                 "See ",
-                "https://github.com/openai/codex"
-                    .fg(accent_color())
-                    .underlined(),
+                crate::fork_updates::INSTALL.fg(accent_color()).underlined(),
                 " for installation options."
             ]
         };
@@ -52,12 +50,17 @@ impl HistoryCell for UpdateAvailableHistoryCell {
                 "✨\u{200A}".bold().fg(accent_color()),
                 "Update available!".bold().fg(accent_color()),
                 " ",
-                format!("{CODEX_CLI_VERSION} -> {}", self.latest_version).bold(),
+                format!(
+                    "{} -> {}",
+                    crate::fork_updates::VERSION,
+                    self.latest_version
+                )
+                .bold(),
             ],
             update_instruction,
             "",
             "See full release notes:",
-            "https://github.com/openai/codex/releases/latest"
+            crate::fork_updates::RELEASES
                 .fg(accent_color())
                 .underlined(),
         ];
@@ -74,15 +77,22 @@ impl HistoryCell for UpdateAvailableHistoryCell {
         let update_instruction = if let Some(update_action) = self.update_action {
             format!("Run {} to update.", update_action.command_str())
         } else {
-            "See https://github.com/openai/codex for installation options.".to_string()
+            format!(
+                "See {} for installation options.",
+                crate::fork_updates::INSTALL
+            )
         };
         vec![
             Line::from("Update available!"),
-            Line::from(format!("{CODEX_CLI_VERSION} -> {}", self.latest_version)),
+            Line::from(format!(
+                "{} -> {}",
+                crate::fork_updates::VERSION,
+                self.latest_version
+            )),
             Line::from(update_instruction),
             Line::from(""),
             Line::from("See full release notes:"),
-            Line::from("https://github.com/openai/codex/releases/latest"),
+            Line::from(crate::fork_updates::RELEASES),
         ]
     }
 

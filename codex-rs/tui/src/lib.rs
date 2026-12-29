@@ -200,8 +200,6 @@ mod motion;
 mod multi_agents;
 mod named_session_lookup;
 mod notifications;
-#[cfg(any(not(debug_assertions), test))]
-mod npm_registry;
 pub(crate) mod onboarding;
 mod open_in_codex;
 mod oss_selection;
@@ -276,8 +274,8 @@ pub(crate) mod update_action;
 mod worktree_startup;
 pub use update_action::DaemonUpdateSource;
 pub use update_action::UpdateAction;
-#[cfg(not(debug_assertions))]
 pub use update_action::get_update_action;
+pub mod fork_updates;
 mod gateway_organization_notice;
 mod update_prompt;
 mod update_versions;

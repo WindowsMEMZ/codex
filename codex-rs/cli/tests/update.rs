@@ -9,16 +9,17 @@ fn codex_command(codex_home: &Path) -> Result<assert_cmd::Command> {
     Ok(cmd)
 }
 
-#[cfg(debug_assertions)]
 #[tokio::test]
 async fn update_does_not_start_interactive_prompt() -> Result<()> {
     let codex_home = TempDir::new()?;
 
     codex_command(codex_home.path())?
+        .env("CODEX_MANAGED_BY_NPM", "1")
         .arg("update")
         .assert()
         .failure()
-        .stderr(contains("`codex update` is not available in debug builds"));
+        .stderr(contains("WindowsMEMZ/tap/codex"))
+        .stderr(contains("https://github.com/WindowsMEMZ/codex/releases"));
 
     Ok(())
 }

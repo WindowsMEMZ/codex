@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub(crate) struct VersionInfo {
+    pub(crate) channel: crate::fork_updates::Channel,
     pub(crate) latest_version: String,
     // ISO-8601 timestamp (RFC3339)
     pub(crate) last_checked_at: DateTime<Utc>,
@@ -15,10 +16,11 @@ pub(crate) struct VersionInfo {
     pub(crate) dismissed_version: Option<String>,
 }
 
-const VERSION_FILENAME: &str = "version.json";
-
 pub(crate) fn version_filepath(config: &Config) -> PathBuf {
-    config.codex_home.join(VERSION_FILENAME).into_path_buf()
+    config
+        .codex_home
+        .join(crate::fork_updates::Channel::current().cache_name())
+        .into_path_buf()
 }
 
 pub(crate) fn read_version_info(version_file: &Path) -> anyhow::Result<VersionInfo> {
@@ -33,6 +35,7 @@ pub(crate) async fn dismiss_version(config: &Config, version: &str) -> anyhow::R
     let mut info = match read_version_info(&version_file) {
         Ok(info) => info,
         Err(_) => VersionInfo {
+            channel: crate::fork_updates::Channel::current(),
             latest_version: version.to_string(),
             last_checked_at: DateTime::<Utc>::UNIX_EPOCH,
             dismissed_version: None,

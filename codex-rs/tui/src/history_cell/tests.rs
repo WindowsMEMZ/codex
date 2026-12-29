@@ -1234,30 +1234,21 @@ fn web_search_history_cell_snapshot() {
 }
 
 #[test]
-fn standalone_unix_update_available_history_cell_snapshot() {
-    let cell =
-        UpdateAvailableHistoryCell::new("9.9.9".to_string(), Some(UpdateAction::StandaloneUnix));
-    let rendered = render_lines(&cell.display_lines(/*width*/ 110)).join("\n");
-
-    insta::assert_snapshot!(rendered);
-}
-
-#[test]
-fn standalone_windows_update_available_history_cell_snapshot() {
-    let cell =
-        UpdateAvailableHistoryCell::new("9.9.9".to_string(), Some(UpdateAction::StandaloneWindows));
-    let rendered = render_lines(&cell.display_lines(/*width*/ 110)).join("\n");
-
-    insta::assert_snapshot!(rendered);
-}
-
-#[test]
-fn pnpm_update_available_history_cell_snapshot() {
-    let cell =
-        UpdateAvailableHistoryCell::new("9.9.9".to_string(), Some(UpdateAction::PnpmGlobalLatest));
-    let rendered = render_lines(&cell.display_lines(/*width*/ 110)).join("\n");
-
-    insta::assert_snapshot!(rendered);
+fn patched_update_available_history_cell_uses_only_fork_links() {
+    for action in [None, Some(UpdateAction::BrewUpgrade)] {
+        let cell = UpdateAvailableHistoryCell::new("9.9.9".to_string(), action);
+        for lines in [cell.display_lines(110), cell.raw_lines()] {
+            let text = render_lines(&lines).join("\n");
+            assert!(text.contains(crate::fork_updates::VERSION));
+            assert!(text.contains(crate::fork_updates::RELEASES));
+            assert!(!text.contains("openai/codex"));
+            assert!(text.contains(if action.is_some() {
+                "brew upgrade --cask WindowsMEMZ/tap/codex"
+            } else {
+                crate::fork_updates::INSTALL
+            }));
+        }
+    }
 }
 
 #[test]

@@ -42,6 +42,12 @@ pub(crate) fn with_border_with_inner_width(
 
 /// Brand title shared by the session header and the status card; each owns its own indentation.
 pub(crate) fn codex_title(version: &str) -> Vec<Span<'static>> {
+    // Preserve app-server protocol versions. Only the local product title carries our revision.
+    let version = if version == CODEX_CLI_VERSION {
+        crate::fork_updates::VERSION
+    } else {
+        version
+    };
     vec![
         ">_ ".fg(accent_color()),
         "OpenAI Codex".bold(),

@@ -1,0 +1,18 @@
+cask "codex" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/WindowsMEMZ/codex/releases/download/rust-v#{version}/codex-aarch64-apple-darwin.zip"
+  name "Codex"
+  desc "Unofficial WindowsMEMZ build of Codex CLI for Apple Silicon"
+  homepage "https://github.com/WindowsMEMZ/codex"
+
+  livecheck do
+    skip "Updated after verified WindowsMEMZ releases"
+  end
+
+  depends_on arch: :arm64
+  depends_on :macos
+
+  binary "codex-aarch64-apple-darwin", target: "codex"
+end

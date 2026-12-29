@@ -1,12 +1,10 @@
-#[cfg(any(not(debug_assertions), test))]
-pub(crate) fn is_newer(latest: &str, current: &str) -> Option<bool> {
+pub fn is_newer(latest: &str, current: &str) -> Option<bool> {
     match (parse_version(latest), parse_version(current)) {
         (Some(l), Some(c)) => Some(l > c),
         _ => None,
     }
 }
 
-#[cfg(any(not(debug_assertions), test))]
 pub(crate) fn extract_version_from_latest_tag(latest_tag_name: &str) -> anyhow::Result<String> {
     latest_tag_name
         .strip_prefix("rust-v")
@@ -14,9 +12,8 @@ pub(crate) fn extract_version_from_latest_tag(latest_tag_name: &str) -> anyhow::
         .ok_or_else(|| anyhow::anyhow!("Failed to parse latest tag name '{latest_tag_name}'"))
 }
 
-#[cfg(any(not(debug_assertions), test))]
 pub(crate) fn is_source_build_version(version: &str) -> bool {
-    parse_version(version) == Some((0, 0, 0))
+    matches!(parse_version(version), Some((0, 0, 0, _)))
 }
 
 /// Older daemons treat the preference as unconditional. Source builds have no release order.
@@ -60,13 +57,24 @@ pub(crate) fn server_version_notice_kind(
         .then_some(ServerVersionNoticeKind::Older)
 }
 
-#[cfg(any(not(debug_assertions), test))]
-fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
-    let mut iter = v.trim().split('.');
-    let maj = iter.next()?.parse::<u64>().ok()?;
-    let min = iter.next()?.parse::<u64>().ok()?;
-    let pat = iter.next()?.parse::<u64>().ok()?;
-    Some((maj, min, pat))
+pub(crate) fn parse_version(value: &str) -> Option<(u64, u64, u64, u64)> {
+    let (base, revision) = match value.split_once("-wmemz.") {
+        Some((base, number)) => {
+            let revision = number.parse::<u64>().ok()?;
+            if revision == 0 || revision.to_string() != number {
+                return None;
+            }
+            (base, revision)
+        }
+        None => (value, 0),
+    };
+    let version = semver::Version::parse(base).ok()?;
+    (version.pre.is_empty() && version.build.is_empty()).then_some((
+        version.major,
+        version.minor,
+        version.patch,
+        revision,
+    ))
 }
 
 #[cfg(test)]
@@ -128,9 +136,33 @@ mod tests {
     }
 
     #[test]
-    fn whitespace_is_ignored() {
-        assert_eq!(parse_version(" 1.2.3 \n"), Some((1, 2, 3)));
-        assert_eq!(is_newer(" 1.2.3 ", "1.2.2"), Some(true));
+    fn patched_revision_is_a_numeric_component_after_the_stable_base() {
+        let versions = [
+            "0.180.0",
+            "0.180.0-wmemz.1",
+            "0.180.0-wmemz.2",
+            "0.180.0-wmemz.10",
+            "0.180.1",
+            "0.181.0",
+        ];
+        for (a, left) in versions.iter().enumerate() {
+            for (b, right) in versions.iter().enumerate() {
+                assert_eq!(is_newer(left, right), Some(a > b));
+            }
+        }
+        for bad in [
+            " 1.2.3",
+            "1.2.3.4",
+            "1.2.3-wmemz.0",
+            "1.2.3-wmemz.01",
+            "1.2.3-wmemz.+2",
+            "1.2.3-wmemz.2-alpha",
+            "1.2.3+build",
+            "1.2.3-alpha.2",
+        ] {
+            assert_eq!(is_newer(bad, "1.2.3"), None);
+            assert_eq!(is_newer("1.2.3", bad), None);
+        }
     }
 
     #[test]

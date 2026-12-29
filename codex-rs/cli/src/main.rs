@@ -62,6 +62,7 @@ mod exec_args_tests;
 #[cfg(test)]
 #[path = "exec_server_args_tests.rs"]
 mod exec_server_args_tests;
+mod fork_upgrade;
 mod marketplace_cmd;
 mod mcp_cmd;
 mod mcp_login;
@@ -74,7 +75,7 @@ mod remote_control_cmd;
 mod sandbox_setup;
 mod sandbox_uninstall;
 mod state_db_recovery;
-#[cfg(not(windows))]
+#[cfg(all(test, not(windows)))]
 mod wsl_paths;
 
 use crate::mcp_cmd::McpCli;
@@ -112,7 +113,7 @@ use codex_protocol::user_input::UserInput;
 #[derive(Debug, Parser)]
 #[clap(
     author,
-    version,
+    version = codex_tui::fork_updates::VERSION,
     // If a sub‑command is given, ignore requirements of the default args.
     subcommand_negates_reqs = true,
     // The executable is sometimes invoked via a platform‑specific name like
@@ -183,10 +184,7 @@ enum Subcommand {
     /// Generate shell completion scripts.
     Completion(CompletionCommand),
 
-    /// Update Codex to the latest version.
-    ///
-    /// If automatic updates are enabled, this also updates the managed background
-    /// server. Restarting the server may interrupt active or queued work.
+    /// Upgrade the WindowsMEMZ/tap/codex Cask. Other installations get manual instructions.
     Update,
 
     /// Diagnose local Codex installation, config, auth, and runtime health.
@@ -766,7 +764,8 @@ fn parse_socket_path(raw: &str) -> Result<AbsolutePathBuf, String> {
 }
 
 /// Handle the app exit and print the results. Optionally run the update action.
-fn handle_app_exit(
+async fn handle_app_exit(
+    overrides: &CliConfigOverrides,
     exit_info: AppExitInfo,
     cli_executable: Option<&std::path::Path>,
 ) -> anyhow::Result<()> {
@@ -791,163 +790,32 @@ fn handle_app_exit(
         std::process::exit(1);
     }
     if let Some(action) = update_action {
-        run_update_action(action, cli_executable)?;
+        match action {
+            UpdateAction::BrewUpgrade => fork_upgrade::run(overrides).await?,
+            UpdateAction::Daemon(source) => run_daemon_update(source, cli_executable)?,
+        }
     }
     Ok(())
 }
 
 /// Run the update action and print the result.
-fn run_update_action(
-    action: UpdateAction,
+fn run_daemon_update(
+    source: codex_tui::DaemonUpdateSource,
     cli_executable: Option<&std::path::Path>,
 ) -> anyhow::Result<()> {
-    if let UpdateAction::Daemon(source) = action {
-        let executable = cli_executable
-            .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching Codex CLI"))?;
-        println!("Updating the local background server...");
-        let status = std::process::Command::new(executable)
-            .args(source.command_args())
-            .env(codex_app_server_daemon::telemetry::HANDOFF_ENV, "1")
-            .status()?;
-        anyhow::ensure!(
-            status.success(),
-            "Daemon update failed with status {status}"
-        );
-        println!("Relaunch Codex to reconnect.");
-        return Ok(());
-    }
-    println!();
-    let cmd_str = action.command_str();
-    println!("Updating Codex via `{cmd_str}`...");
-    let status = {
-        #[cfg(windows)]
-        {
-            let (cmd, args) = action.command_args();
-            let cmd = if action == UpdateAction::StandaloneWindows {
-                // These args contain PowerShell metacharacters, so do not let
-                // PATHEXT select a batch shim for this action.
-                "powershell.exe"
-            } else {
-                cmd
-            };
-            let path_env =
-                std::env::var_os("PATH").ok_or_else(|| anyhow::anyhow!("PATH is not set"))?;
-            let command_path = resolve_windows_update_command_from_path(cmd, &path_env)?;
-            // Do not let a project-local command or package-manager config
-            // influence the updater after the user accepts the update prompt.
-            let update_cwd = tempfile::tempdir()?;
-            // Resolve through PATH without consulting the project cwd. When
-            // this returns a .cmd/.bat shim, std::process::Command routes the
-            // absolute path through the system command processor.
-            std::process::Command::new(command_path)
-                .args(args)
-                .current_dir(update_cwd.path())
-                .status()?
-        }
-        #[cfg(not(windows))]
-        {
-            let (cmd, args) = action.command_args();
-            let command_path = crate::wsl_paths::normalize_for_wsl(cmd);
-            let normalized_args: Vec<String> = args
-                .iter()
-                .map(crate::wsl_paths::normalize_for_wsl)
-                .collect();
-            std::process::Command::new(&command_path)
-                .args(&normalized_args)
-                // Package managers search parent directories for project config and hooks.
-                .current_dir("/")
-                .status()?
-        }
-    };
-    if !status.success() {
-        anyhow::bail!("`{cmd_str}` failed with status {status}");
-    }
-    println!("\n🎉 Update ran successfully! Please restart Codex.");
+    let executable =
+        cli_executable.ok_or_else(|| anyhow::anyhow!("Cannot locate the launching Codex CLI"))?;
+    println!("Updating the local background server...");
+    let status = std::process::Command::new(executable)
+        .args(source.command_args())
+        .env(codex_app_server_daemon::telemetry::HANDOFF_ENV, "1")
+        .status()?;
+    anyhow::ensure!(
+        status.success(),
+        "Daemon update failed with status {status}"
+    );
+    println!("Relaunch Codex to reconnect.");
     Ok(())
-}
-
-#[cfg(windows)]
-fn resolve_windows_update_command_from_path(
-    command: &str,
-    path_env: &std::ffi::OsStr,
-) -> anyhow::Result<PathBuf> {
-    let path_env =
-        std::env::join_paths(std::env::split_paths(path_env).filter(|path| path.is_absolute()))?;
-    if path_env.is_empty() {
-        anyhow::bail!(
-            "Could not find an absolute update command `{command}` on PATH. Please update manually: https://developers.openai.com/codex/cli/"
-        );
-    }
-    which::which_in_global(command, Some(&path_env))?
-        .next()
-        .ok_or_else(|| anyhow::anyhow!("could not find update command `{command}` on PATH"))
-}
-
-async fn run_update_command(root_config_overrides: &CliConfigOverrides) -> anyhow::Result<()> {
-    #[cfg(debug_assertions)]
-    {
-        let _ = root_config_overrides;
-        anyhow::bail!(
-            "`codex update` is not available in debug builds. Install a release build of Codex to use this command."
-        );
-    }
-
-    #[cfg(not(debug_assertions))]
-    {
-        let Some(action) = codex_tui::get_update_action() else {
-            anyhow::bail!(
-                "Could not detect the Codex installation method. Please update manually: https://developers.openai.com/codex/cli/"
-            );
-        };
-        update_cli_and_daemon(action, root_config_overrides).await
-    }
-}
-
-#[cfg(any(not(debug_assertions), all(test, unix)))]
-async fn update_cli_and_daemon(
-    action: UpdateAction,
-    root_config_overrides: &CliConfigOverrides,
-) -> anyhow::Result<()> {
-    use anyhow::Context;
-
-    // A replacement server would inherit this invocation's executor and credentials.
-    let pending = if codex_login::is_workload_identity_selected() {
-        eprintln!(
-            "Skipping the background server update because this shell uses workload identity."
-        );
-        Ok(None)
-    } else if codex_login::read_codex_access_token_from_env().is_some() {
-        eprintln!("Skipping the background server update because CODEX_ACCESS_TOKEN is set.");
-        Ok(None)
-    } else if std::env::var_os(codex_exec_server::CODEX_EXEC_SERVER_URL_ENV_VAR).is_some() {
-        eprintln!("Skipping the background server update because CODEX_EXEC_SERVER_URL is set.");
-        Ok(None)
-    } else {
-        // A standalone CLI update can replace a legacy daemon's pin marker.
-        codex_app_server_daemon::CliUpdate::pending().await
-    };
-    run_update_action(action, /*cli_executable*/ None)?;
-    async {
-        let Some(update) = pending? else {
-            return Ok::<_, anyhow::Error>(());
-        };
-        eprintln!("Updating the background server...");
-        let cli_overrides = root_config_overrides
-            .parse_overrides()
-            .map_err(anyhow::Error::msg)?;
-        let config = ConfigBuilder::default()
-            .without_project_context()
-            .cli_overrides(cli_overrides)
-            .build()
-            .await?;
-        let factory = updater_http_client_factory(Ok(config))?;
-        if let Some(output) = update.run(factory).await? {
-            println!("{}", output.message);
-        }
-        Ok(())
-    }
-    .await
-    .context("CLI update succeeded, but the background server update failed. Run `codex app-server daemon update` or use `/daemon` in Codex to retry. If the server failed to restart, run `codex app-server daemon start`.")
 }
 
 fn run_execpolicycheck(cmd: ExecPolicyCheckCommand) -> anyhow::Result<()> {
@@ -1210,10 +1078,11 @@ async fn dispatch_cli(
     }
 
     let launch_tui = move |mut interactive: TuiCli, remote, auth_token_env, arg0_paths| async move {
+        let overrides = interactive.config_overrides.clone();
         interactive.configure_terminal_resume(resume_token);
         let exit_info =
             run_interactive_tui(interactive, remote, auth_token_env, arg0_paths).await?;
-        handle_app_exit(exit_info, daemon_cli_executable.as_deref())
+        handle_app_exit(&overrides, exit_info, daemon_cli_executable.as_deref()).await
     };
     let open_agents_overview = matches!(&subcommand, Some(Subcommand::Agents(_)));
     match subcommand {
@@ -1890,7 +1759,7 @@ async fn dispatch_cli(
                 root_remote_auth_token_env.as_deref(),
                 "update",
             )?;
-            run_update_command(&root_config_overrides).await?;
+            fork_upgrade::run(&root_config_overrides).await?;
         }
         Some(Subcommand::Doctor(doctor_cli)) => {
             reject_remote_mode_for_subcommand(
@@ -2899,52 +2768,6 @@ mod tests {
         let size = std::mem::size_of_val(&future);
 
         assert!(size < 64 * 1024, "interactive TUI future is {size} bytes");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn windows_update_command_resolution_ignores_relative_path_entries() {
-        let cwd = std::env::current_dir().expect("current directory");
-        let decoy_dir = tempfile::tempdir_in(&cwd).expect("relative decoy directory");
-        let trusted_dir = tempfile::tempdir().expect("trusted PATH directory");
-        let relative_decoy_dir = decoy_dir
-            .path()
-            .strip_prefix(&cwd)
-            .expect("decoy directory should be relative to cwd");
-
-        for command in ["npm.cmd", "pnpm.cmd", "bun.exe"] {
-            std::fs::write(decoy_dir.path().join(command), "decoy")
-                .expect("write cwd-relative decoy");
-            std::fs::write(trusted_dir.path().join(command), "trusted")
-                .expect("write trusted PATH command");
-            let path_env = std::env::join_paths([relative_decoy_dir, trusted_dir.path()])
-                .expect("join synthetic PATH");
-
-            let resolved = resolve_windows_update_command_from_path(command, &path_env)
-                .expect("resolve update command");
-
-            assert_eq!(resolved, trusted_dir.path().join(command));
-        }
-
-        let cwd_decoy = tempfile::Builder::new()
-            .suffix(".cmd")
-            .tempfile_in(&cwd)
-            .expect("cwd-local decoy");
-        let command = cwd_decoy
-            .path()
-            .file_name()
-            .and_then(|name| name.to_str())
-            .expect("decoy filename");
-        let relative_only_path_env = std::env::join_paths(["."]).expect("join relative-only PATH");
-        let err = resolve_windows_update_command_from_path(command, &relative_only_path_env)
-            .expect_err("relative-only PATH should not resolve a cwd command");
-
-        assert_eq!(
-            err.to_string(),
-            format!(
-                "Could not find an absolute update command `{command}` on PATH. Please update manually: https://developers.openai.com/codex/cli/"
-            )
-        );
     }
 
     #[tokio::test]
