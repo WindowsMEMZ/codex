@@ -71,9 +71,17 @@ def check(binary, root, term, preview=None, status=False):
             response = {"id": f"resp-{n}"}
             try:
                 emit({"type": "response.created", "response": response})
+                if status:
+                    reasoning = {"type": "reasoning", "id": f"rs-{n}", "summary": []}
+                    emit({"type": "response.output_item.added", "item": reasoning})
+                    emit({"type": "response.reasoning_summary_part.added", "summary_index": 0})
+                    emit({"type": "response.reasoning_summary_text.delta", "summary_index": 0,
+                          "delta": "**Checking fixture**"})
                 if not gates[n].wait(90):
                     return
                 if status:
+                    reasoning["summary"] = [{"type": "summary_text", "text": "**Checking fixture**"}]
+                    emit({"type": "response.output_item.done", "item": reasoning})
                     message = {"type": "message", "id": f"msg-{n}", "role": "assistant",
                                "content": [{"type": "output_text", "text": ""}]}
                     emit({"type": "response.output_item.added", "item": message})
@@ -187,25 +195,31 @@ trust_level = "trusted"
                 return re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", screen).decode(errors="replace")
 
             narrow = resize(40)
-            assert "endmarker" in narrow and "Context" in narrow and "tok/s" not in narrow, narrow[-1800:]
+            assert "endmarker" in narrow and "Context" in narrow and "≈" not in narrow, narrow[-1800:]
             wide = resize(190)
-            assert work.name in wide and "tok/s" not in wide, wide[-1400:]
+            assert work.name in wide and "— tok/s" in wide, wide[-1400:]
             gates[0].set()
-            pump(3.2)
-            assert b"tok/s" in screen and "≈".encode() in screen, screen[-1200:]
+            pump(2.5)
+            live = resize(192)
+            assert re.search(r"≈[0-9]+[.][0-9] tok/s", live) and "last ≈" not in live, live[-1400:]
             wait(1, "low", None)
             assert any(item.get("call_id") == "only-image" and
                        item["type"] == "function_call_output" for item in requests[1]["input"])
-            paused = resize(96)
-            assert "tok/s" not in paused and "Context" in paused, paused[-1200:]
+            paused = resize(193)
+            last = re.search(r"last ≈[0-9]+[.][0-9] tok/s", paused)
+            assert last and "Context" in paused, paused[-1400:]
+            pump(3.5)
+            waiting = resize(195)
+            assert last.group() in waiting, waiting[-1400:]
             gates[1].set()
             pump(2)
-            assert b"tok/s" in screen, screen[-1200:]
+            resumed = resize(191)
+            assert re.search(r"≈[0-9]+[.][0-9] tok/s", resumed) and "last ≈" not in resumed, resumed[-1400:]
             os.write(fd, b"\x1b")
             pump(0.8)
             idle = resize(104)
             assert "tok/s" not in idle and "Context" in idle, idle[-1200:]
-            print("PASS statusline resize, streaming, tool boundary, resampling and Esc")
+            print("PASS statusline resize, pending reasoning, streaming, tool boundary, retained rate after wait, resampling and Esc")
             return
         if preview:
             assert b"\x1b]1337;File=" not in screen

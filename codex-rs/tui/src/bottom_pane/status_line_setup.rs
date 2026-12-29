@@ -219,7 +219,7 @@ impl StatusLineItem {
             StatusLineItem::UsedTokens => "Total tokens used in session (omitted when zero)",
             StatusLineItem::TotalInputTokens => "Total input tokens used in session",
             StatusLineItem::OutputSpeed => {
-                "Estimated visible output tokens per second while streaming"
+                "Estimated visible tokens per second, last rate while waiting"
             }
             StatusLineItem::TotalOutputTokens => "Total output tokens used in session",
             StatusLineItem::ThreadCredits => {

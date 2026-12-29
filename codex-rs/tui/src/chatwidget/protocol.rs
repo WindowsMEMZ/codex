@@ -63,20 +63,26 @@ impl ChatWidget {
         }
         self.thread_usage.replaying_turn_completion = replay_kind.is_some();
         let from_replay = replay_kind.is_some();
-        if from_replay
-            || matches!(
-                &notification,
-                ServerNotification::TurnStarted(_)
-                    | ServerNotification::TurnCompleted(_)
-                    | ServerNotification::ItemStarted(_)
-                    | ServerNotification::ItemCompleted(_)
-                    | ServerNotification::Error(_)
-                    | ServerNotification::ThreadTokenUsageUpdated(_)
-                    | ServerNotification::ReasoningSummaryTextDelta(_)
-                    | ServerNotification::ReasoningTextDelta(_)
-            )
-        {
-            self.stop_output_speed();
+        // Only a live, explicitly started assistant/plan item can supply samples.
+        // A late completion for a different item must not end its successor.
+        if !from_replay {
+            match &notification {
+                ServerNotification::ItemStarted(n) => {
+                    let visible = matches!(
+                        n.item.payload,
+                        ThreadItemPayload::AgentMessage { .. } | ThreadItemPayload::Plan { .. }
+                    );
+                    self.set_output_item(&n.turn_id, visible.then(|| n.item.id()));
+                }
+                ServerNotification::ItemCompleted(n) => {
+                    self.close_output_item(&n.turn_id, n.item.id())
+                }
+                ServerNotification::Error(n) => self.set_output_item(&n.turn_id, None),
+                ServerNotification::ThreadTokenUsageUpdated(n) => {
+                    self.set_output_item(&n.turn_id, None)
+                }
+                _ => {}
+            }
         }
         let is_resume_initial_replay =
             matches!(replay_kind, Some(ReplayKind::ResumeInitialMessages));

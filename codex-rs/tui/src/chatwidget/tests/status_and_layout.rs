@@ -6871,22 +6871,67 @@ async fn chatwidget_tall() {
 }
 
 #[tokio::test]
-async fn patched_output_speed_omitted_when_idle_interrupted_or_model_changes() {
+async fn patched_output_speed_retained_during_command_approval() {
+    let (mut chat, _rx, _ops) = make_chatwidget_manual(None).await;
+    chat.local_settings.tui.status_line = Some(vec!["output-speed".into()]);
+    chat.refresh_status_line();
+    chat.turn_lifecycle.last_turn_id = Some("turn".into());
+    chat.on_task_started();
+    chat.set_output_item("turn", Some("text"));
+    chat.output_speed.label = Some("≈12.0 tok/s".to_owned());
+    chat.handle_server_request(
+        ServerRequest::CommandExecutionRequestApproval {
+            request_id: AppServerRequestId::Integer(1),
+            params: serde_json::from_value(serde_json::json!({
+                "threadId": ThreadId::new().to_string(),
+                "turnId": "turn",
+                "itemId": "call",
+                "startedAtMs": 1,
+                "command": "echo hello"
+            }))
+            .expect("approval fixture"),
+        },
+        None,
+    );
+    assert!(chat.terminal_title_requires_action());
+    chat.record_output_delta("turn", "text", "during approval");
+    chat.tick_output_speed(Instant::now() + Duration::from_secs(60));
+    assert_eq!(chat.output_speed.label.as_deref(), Some("last ≈12.0 tok/s"));
+}
+
+#[tokio::test]
+async fn patched_output_speed_turn_lifetime_and_model_changes() {
     let (mut chat, _rx, _ops) = make_chatwidget_manual(None).await;
     chat.local_settings.tui.status_line = Some(vec!["model".into(), "output-speed".into()]);
     chat.refresh_status_line();
     assert!(!chat.status_line_text().unwrap().contains("tok/s"));
-    chat.on_task_started();
-    chat.turn_lifecycle.last_turn_id = Some("turn".into());
     for reset in ["interrupt", "model", "closed"] {
+        chat.turn_lifecycle.last_turn_id = Some("turn".into());
+        chat.on_task_started();
+        assert!(chat.status_line_text().unwrap().contains("— tok/s"));
+        chat.set_output_item("turn", Some("text"));
         chat.output_speed.label = Some("≈12.0 tok/s".to_owned());
         chat.refresh_status_line();
+        chat.close_output_item("old-turn", "text");
+        chat.close_output_item("turn", "old-item");
         assert!(chat.status_line_text().unwrap().contains("≈12.0 tok/s"));
+        chat.pause_output_speed();
+        assert!(
+            chat.status_line_text()
+                .unwrap()
+                .contains("last ≈12.0 tok/s")
+        );
         match reset {
             "interrupt" => chat.prepare_local_op_submission(&AppCommand::Interrupt),
-            "model" => chat.set_model("new-model"),
+            "model" => {
+                chat.set_model("new-model");
+                assert!(chat.status_line_text().unwrap().contains("— tok/s"));
+                chat.finish_closed_turn();
+            }
             _ => chat.finish_closed_turn(),
         }
+        chat.record_output_delta("turn", "text", "late");
+        chat.tick_output_speed(Instant::now());
         assert!(!chat.status_line_text().unwrap().contains("tok/s"));
     }
 }
