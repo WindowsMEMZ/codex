@@ -46,8 +46,8 @@ jobs:
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
           done
-          echo "f41e3bb4c43a38dd35d418eddec0c6762ca02730f19ef0c7f09163f8d032986d  guard.py" | shasum -a 256 -c -
-          echo "41d0e58e01dd481b976dab19a294caf6144ac2bc4a0c5e4bc7f7e22c375d2d93  request.json" | shasum -a 256 -c -
+          echo "6eb0ad0c6a05e3faa95c52284f76cc544caabf558de9b91d15d4e1934a715ff0  guard.py" | shasum -a 256 -c -
+          echo "466b9a34d14ffb1050ab04ab7555a6338171175d1d1c313ed81f0a4750e2a54e  request.json" | shasum -a 256 -c -
           echo "bc5e2ca8ada188c7644cce167bcf74828a76bba7fc994cd15eb607ea694349cc  inventory.py" | shasum -a 256 -c -
       - &fixtures
         name: Exercise signing checks with inert fixtures and no credentials
@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/WindowsMEMZ/codex/contents/.github/signing/test_guard.py?ref=$GITHUB_SHA" > test_guard.py
-          echo "c1ec327a991077379238c10e02d191597eb66b389cb6e93a2ad5adf33e6d2942  test_guard.py" | shasum -a 256 -c -
+          echo "f6d7c83f74a07156af2bed0395b0761f872b6344432bb9eb545a4c6491ff5d07  test_guard.py" | shasum -a 256 -c -
           unset GH_TOKEN
           python3 -I -B test_guard.py
       - name: Check exact successful build, branch, version guard, ZIP and Mach-O
@@ -68,9 +68,9 @@ jobs:
         run: python3 -I -B guard.py prepare
 
   sign:
-    # Only this reviewed package may be signed. Restore the lock after staging.
+    # Locked after staging. Review and pin a new build before enabling this job.
     if: >-
-      needs.inspect.outputs.head == 'c1f7098cf11f226186705d1f04d70ad482ff5003' &&
+      false && needs.inspect.outputs.head == 'c1f7098cf11f226186705d1f04d70ad482ff5003' &&
       needs.inspect.result == 'success' && needs.inspect.outputs.mode == 'sign' &&
       github.ref_protected && github.ref == 'refs/heads/release-helper/signing' &&
       github.event_name == 'push' && github.repository == 'WindowsMEMZ/codex' &&

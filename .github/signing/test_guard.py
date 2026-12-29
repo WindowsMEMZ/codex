@@ -223,6 +223,19 @@ class Checks(unittest.TestCase):
                 self.assertEqual(calls[-1][-1], "/test/login.keychain-db")
 
     @unittest.skipUnless(sys.platform == "darwin", "requires macOS security")
+    def test_entitlements_on_inert_macho(self):
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            target=root/"fixture"
+            guard.subprocess.run(["/usr/bin/clang","-x","c","-","-o",target],
+                                 input=b"int main(void){return 0;}",check=True)
+            for ent in guard.ENTITLEMENTS.values():
+                plist=root/"fixture.plist"
+                plist.write_bytes(guard.plistlib.dumps(ent))
+                guard.system(guard.CODESIGN,"--force","-s","-","--entitlements",plist,target)
+                self.assertEqual(guard.read_entitlements(target),ent)
+
+    @unittest.skipUnless(sys.platform == "darwin", "requires macOS security")
     def test_real_invalid_import_and_cleanup(self):
         before = guard.system(guard.SEC, "list-keychains", "-d", "user")
         calls = []

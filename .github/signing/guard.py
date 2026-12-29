@@ -249,13 +249,19 @@ def sign_all(folder, kc, selector, private, expected):
                "--identifier", identifier, "--timestamp", "--options", "runtime", *extra, exe)
 
 
+def read_entitlements(exe):
+    # Apple codesign emits human-readable output for "-". Request the raw
+    # property list exactly as upstream macOS release verification does.
+    raw = subprocess.check_output([CODESIGN, "-d", "--entitlements", ":-", exe],
+                                  stderr=subprocess.DEVNULL, timeout=30)
+    return plistlib.loads(raw) if raw.strip() else {}
+
+
 def verify_all(folder, team, leaf):
     for name, identifier in IDS.items():
         exe = folder / name
         verify_signature(exe, team, leaf, identifier)
-        raw = subprocess.check_output([CODESIGN, "-d", "--entitlements", "-", exe],
-                                      stderr=subprocess.DEVNULL, timeout=30)
-        require((plistlib.loads(raw) if raw.strip() else {}) == ENTITLEMENTS.get(name, {}),
+        require(read_entitlements(exe) == ENTITLEMENTS.get(name, {}),
                 "entitlement mismatch " + name)
         print("Verified Developer ID", identifier, digest(exe))
     system(CODESIGN, "--verify", "--strict", folder / inventory["RG"])
@@ -359,7 +365,7 @@ if __name__ == "__main__":
     except Rejected as error:
         sys.exit(str(error))
     except ValueError as error:
-        if len(sys.argv) == 2 and sys.argv[1] == "prepare":
+        if len(sys.argv) == 2 and sys.argv[1] in ("prepare", "verify"):
             sys.exit("Package rejected: " + str(error)[:120])
         sys.exit("Invalid signing input.")
     except BaseException:
