@@ -1,13 +1,14 @@
 {
+  "version": "0.180.0-wmemz.4",
+  "head": "c1f7098cf11f226186705d1f04d70ad482ff5003",
+  "run": 52525831743,
+  "attempt": 1,
+  "job": 162506600034,
+  "artifact": 18153093070,
+  "zip_sha256": "43b3707781386989bac39ea6aaa3b224a6cff3c738b250ed506143dbfc812593",
+  "sums_sha256": "c25871965286ec132e559211257805e5f774e29391e7bc8206a7d3a2dd2d0572",
+  "binary_sha256": "717a152c1278e4e490087b7573092b064de8f73a28cddca5dbfe7365431ae8cf",
   "mode": "audit",
-  "version": "0.180.0-wmemz.3",
-  "head": "1d7582504c5f81af3614dc2552235045be88866a",
-  "run": 52492094387,
-  "attempt": 3,
-  "job": 162409467328,
-  "artifact": 18141195107,
-  "zip_sha256": "3512d6359aa7e55cd90661c31bfc59b8a0cb7bf7f3abd0435a935f2c32bda30c",
-  "binary_sha256": "d2c5a3c54ab0c64a91caca65fb6547938a8d7e44c962e36aae75732be7269aeb",
   "team": null,
   "leaf_sha256": null
 }

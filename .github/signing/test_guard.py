@@ -17,6 +17,7 @@ spec = importlib.util.spec_from_file_location("guard", "guard.py")
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 P = json.loads(Path("request.json").read_text())
+I = guard.inventory
 TEAM = "TESTID1234"
 LEAF = "a" * 64
 SELECTOR = "b" * 40
@@ -37,7 +38,8 @@ class Checks(unittest.TestCase):
                                  binary_sha256="discover"))
         with self.assertRaises(guard.Rejected):
             guard.valid_request(dict(fake, binary_sha256="discover"))
-        guard.valid_request(dict(fake, team="environment", leaf_sha256="environment"))
+        with self.assertRaises(guard.Rejected):
+            guard.valid_request(dict(fake, team="environment", leaf_sha256="environment"))
         with self.assertRaises(guard.Rejected):
             guard.valid_request(dict(fake, team="environment"))
         for overrides in (dict(team=None), dict(leaf_sha256=None), dict(version="0.180.0-wmemz.2")):
@@ -52,7 +54,7 @@ class Checks(unittest.TestCase):
                    status="completed", conclusion="success", head_repository=repo,
                    repository=repo, run_started_at="1", updated_at="3")
         steps = [dict(name=s, conclusion="success")
-                 for s in ("Check native runner", "Compile and smoke test the CLI")]
+                 for s in ("Check native runner", "Compile and smoke test the CLI", "Stage pinned upstream runtime libraries and notices")]
         job = dict(id=P["job"], steps=steps, conclusion="success", name="build")
         origin = dict(id=P["run"], head_sha=P["head"], head_branch=branch,
                       head_repository_id=guard.REPO_ID, repository_id=guard.REPO_ID)
@@ -76,31 +78,50 @@ class Checks(unittest.TestCase):
                 guard.validate_source(P, run, job, artifact, b"other")
 
     def test_archive(self):
-        for case in ("good", "zip", "hash", "member", "duplicate", "intel", "link", "mode", "checksum"):
+        for case in ("link", "member", "duplicate", "missing", "intel", "mode", "checksum", "pin", "good"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as name:
                 root = Path(name)
                 archive = root / "sample.zip"
-                data = struct.pack("<IIII", 0xfeedfacf, 7 if case == "intel" else 0x0100000c, 0, 2)
-                sha = "0" * 64 if case == "hash" else hashlib.sha256(data).hexdigest()
+                contents = {}
+                for file in I["NAMES"]:
+                    kind = 6 if file in I["LIBS"] else 2
+                    cpu = 7 if case == "intel" and file == I["CODE"] else 0x0100000c
+                    contents[file] = struct.pack("<IIII", 0xfeedfacf, cpu, 0, kind)
+                contents[I["META"]] = json.dumps(I["META_CONTENT"]).encode()
+                def digest(key):
+                    return hashlib.sha256(contents[key]).hexdigest()
+                contents[I["RUNTIME"]] = json.dumps(dict(libraries=[
+                    dict(path=k.removeprefix(I["VOICE"]),sha256=digest(k)) for k in I["LIBS"]
+                ])).encode()
+                contents[I["MANIFEST"]] = json.dumps(dict(
+                    schemaVersion=1,buildCommit=P["head"],appTarget="aarch64-apple-darwin",
+                    voiceTarget="aarch64-apple-darwin",appVersion="0.180.0",
+                    sha256={k:digest(k) for k in contents if k==I["CLI"] or
+                            (k.startswith(I["VOICE"]) and k!=I["MANIFEST"])})).encode()
+                hashes = {k:digest(k) for k in contents}
+                contents[I["SUMS"]] = b"broken" if case=="checksum" else I["sums"](hashes)
                 with zipfile.ZipFile(archive, "w") as src:
-                    member = zipfile.ZipInfo(guard.BINARY)
-                    member.external_attr = {"link": 0o120755, "mode": 0o100600}.get(case, 0o100755) << 16
-                    src.writestr(member, data)
-                    if case in ("member", "duplicate"):
+                    for key, data in contents.items():
+                        if case=="missing" and key==I["EXEC"]:
+                            continue
+                        info=zipfile.ZipInfo(key)
+                        mode=0o100755 if key in guard.IDS or key==I["RG"] else 0o100644
+                        if key==I["CODE"]:
+                            mode={"link":0o120755, "mode":0o100600}.get(case,mode)
+                        info.external_attr=mode<<16
+                        src.writestr(info,data)
+                    if case in ("member","duplicate"):
                         with warnings.catch_warnings():
-                            warnings.simplefilter("ignore", UserWarning)
-                            src.writestr("../payload" if case == "member" else guard.BINARY, data)
-                    src.writestr(guard.BINARY + ".sha256", "bad" if case == "checksum"
-                                 else f"{sha}  {guard.BINARY}\n")
-                args = (archive, root, "" if case == "zip" else guard.digest(archive), sha)
-                if case == "good":
-                    self.assertEqual(guard.unpack(*args).read_bytes(), data)
-                    audit = root / "audit"
-                    audit.mkdir()
-                    self.assertEqual(guard.unpack(archive, audit, guard.digest(archive), "discover").read_bytes(), data)
-                else:
-                    with self.assertRaises(guard.Rejected):
-                        guard.unpack(*args)
+                            warnings.simplefilter("ignore",UserWarning)
+                            src.writestr("../extra" if case=="member" else I["HOST"],b"inert")
+                args=(archive,root/"out",guard.digest(archive),P["head"],False,
+                      "0"*64 if case=="pin" else digest(I["SUMS"]),digest(I["CLI"]))
+                with patch.dict(I["UPSTREAM"],hashes):
+                    if case=="good":
+                        self.assertEqual(I["unpack_package"](*args),hashes)
+                    else:
+                        with self.assertRaises(ValueError):
+                            I["unpack_package"](*args)
 
     def test_identity_and_signature(self):
         subject = f"Developer ID Application: Test ({TEAM})"
@@ -172,21 +193,32 @@ class Checks(unittest.TestCase):
                 if argv[1] == "find-certificate":
                     return f"SHA-256 hash: {LEAF}\nSHA-1 hash: {SELECTOR}"
                 return ""
-            with tempfile.TemporaryDirectory() as name, patch.object(guard, "system", simulated):
+            with tempfile.TemporaryDirectory() as name, patch.object(guard, "system", simulated), patch.dict(
+                    I, check_folder=lambda *args: {k:guard.digest(root/k) for k in guard.IDS}):
                 root = Path(name)
-                exe = root / "dummy"
-                exe.write_bytes(b"inert")
-                request = dict(team=TEAM, leaf_sha256=LEAF, binary_sha256=guard.digest(exe))
+                folder=root/"payload"
+                folder.mkdir()
+                for k in guard.IDS:
+                    exe=root/k
+                    exe.parent.mkdir(parents=True,exist_ok=True)
+                    exe.write_bytes(b"inert")
+                before=set(root.iterdir())
+                request=dict(team=TEAM,leaf_sha256=LEAF,head=P["head"],sums_sha256="b"*64,
+                             binary_sha256=guard.digest(exe))
                 if fail:
                     with self.assertRaises(guard.Rejected):
-                        guard.import_and_sign(exe, request, FAKE, "fixture", root)
+                        guard.import_and_sign(root,request,FAKE,"fixture",root)
                 else:
-                    guard.import_and_sign(exe, request, FAKE, "fixture", root)
-                    self.assertEqual(exe.stat().st_mode & 0o777, 0o700)
-                    signed, = [a for a in calls if a[0] == guard.CODESIGN]
-                    self.assertEqual(signed[-7:], (SELECTOR, "--identifier", guard.IDENTIFIER,
-                                                  "--timestamp", "--options", "runtime", exe))
-                self.assertEqual(list(root.iterdir()), [exe])
+                    guard.import_and_sign(root,request,FAKE,"fixture",root)
+                    signed=[a for a in calls if a[0]==guard.CODESIGN]
+                    self.assertEqual(len(signed),29)
+                    self.assertEqual({a[-1] for a in signed},{root/k for k in guard.IDS})
+                    for a in signed:
+                        k=a[-1].relative_to(root).as_posix()
+                        self.assertEqual(a[4:11],("--sign",SELECTOR,"--identifier",guard.IDS[k],
+                                                   "--timestamp","--options","runtime"))
+                        self.assertEqual("--entitlements" in a, k in (I["CODE"],I["HOST"]))
+                self.assertEqual(set(root.iterdir()),before)
                 self.assertEqual(calls[-2][1], "delete-keychain")
                 self.assertEqual(calls[-1][-1], "/test/login.keychain-db")
 

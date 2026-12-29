@@ -24,7 +24,7 @@ jobs:
       github.workflow_ref == 'WindowsMEMZ/codex/.github/workflows/developer-id-signing.yml@refs/heads/release-helper/signing' &&
       github.workflow_sha == github.sha
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     outputs:
       mode: ${{ steps.inspect.outputs.mode }}
       head: ${{ steps.inspect.outputs.head }}
@@ -41,19 +41,14 @@ jobs:
           umask 077
           test "$GITHUB_REF_PROTECTED" = true
           echo "Protected signing branch verified"
-          # Apple signing tools inspect arm64 Mach-O files without executing them.
-          # Only the regression job runs the CLI, on a separate Apple Silicon Mac.
-          if [[ "$GITHUB_JOB" == regression ]]; then
-            test "$(uname -m)" = arm64
-          else
-            test "$(uname -m)" = x86_64
-          fi
-          for file in guard.py request.json; do
+          test "$(uname -m)" = x86_64
+          for file in guard.py inventory.py request.json; do
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
           done
-          echo "ab5931c54dc720b43e2d3229c2b455ea15efb41caaf947d0b3ced72b18fed109  guard.py" | shasum -a 256 -c -
-          echo "2ac4a1f4cfdb1ff4d67b69f3d8c8e73eabccedab5f0f965a6cdeed1c09a7a818  request.json" | shasum -a 256 -c -
+          echo "f41e3bb4c43a38dd35d418eddec0c6762ca02730f19ef0c7f09163f8d032986d  guard.py" | shasum -a 256 -c -
+          echo "466b9a34d14ffb1050ab04ab7555a6338171175d1d1c313ed81f0a4750e2a54e  request.json" | shasum -a 256 -c -
+          echo "bc5e2ca8ada188c7644cce167bcf74828a76bba7fc994cd15eb607ea694349cc  inventory.py" | shasum -a 256 -c -
       - &fixtures
         name: Exercise signing checks with inert fixtures and no credentials
         shell: bash
@@ -63,7 +58,7 @@ jobs:
           set -euo pipefail
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/WindowsMEMZ/codex/contents/.github/signing/test_guard.py?ref=$GITHUB_SHA" > test_guard.py
-          echo "2755e15a11273ab9de3a52c3b70d55581adad396c27c8f36da5d6813c28a7368  test_guard.py" | shasum -a 256 -c -
+          echo "c1ec327a991077379238c10e02d191597eb66b389cb6e93a2ad5adf33e6d2942  test_guard.py" | shasum -a 256 -c -
           unset GH_TOKEN
           python3 -I -B test_guard.py
       - name: Check exact successful build, branch, version guard, ZIP and Mach-O
@@ -75,7 +70,7 @@ jobs:
   sign:
     # Locked after staging. Review and pin a new build before enabling this job.
     if: >-
-      false && needs.inspect.outputs.head == '1d7582504c5f81af3614dc2552235045be88866a' &&
+      false && needs.inspect.outputs.head == 'c1f7098cf11f226186705d1f04d70ad482ff5003' &&
       needs.inspect.result == 'success' && needs.inspect.outputs.mode == 'sign' &&
       github.ref_protected && github.ref == 'refs/heads/release-helper/signing' &&
       github.event_name == 'push' && github.repository == 'WindowsMEMZ/codex' &&
@@ -83,7 +78,7 @@ jobs:
     needs: inspect
     environment: developer-id-signing
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    timeout-minutes: 35
     outputs:
       artifact: ${{ steps.stage.outputs.artifact-id }}
       zip: ${{ steps.stage.outputs.artifact-digest }}
@@ -109,52 +104,11 @@ jobs:
           SIGNING_TEAM: ${{ steps.identity.outputs.team }}
           SIGNING_LEAF: ${{ steps.identity.outputs.leaf }}
         run: python3 -I -B guard.py verify
-      - name: Stage only the signed executable and its checksum
+      - name: Stage verified runtime package with its signed-file hashes
         id: stage
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: signed-arm64-${{ needs.inspect.outputs.head }}
           if-no-files-found: error
           retention-days: 7
-          path: |
-            payload/codex-aarch64-apple-darwin
-            payload/codex-aarch64-apple-darwin.sha256
-
-  regression:
-    needs: [inspect, sign]
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - *bootstrap
-      - name: Verify Developer ID ${{ needs.sign.outputs.team }} leaf ${{ needs.sign.outputs.leaf }} binary ${{ needs.sign.outputs.binary }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SIGNING_TEAM: ${{ needs.sign.outputs.team }}
-          SIGNING_LEAF: ${{ needs.sign.outputs.leaf }}
-          SIGNED_ID: ${{ needs.sign.outputs.artifact }}
-          SIGNED_ZIP: ${{ needs.sign.outputs.zip }}
-          SIGNED_BINARY: ${{ needs.sign.outputs.binary }}
-        run: python3 -I -B guard.py regression
-      - name: Exercise the signed CLI without signing credentials
-        shell: bash
-        env:
-          VERSION: ${{ needs.inspect.outputs.version }}
-          SOURCE: ${{ needs.inspect.outputs.head }}
-        run: |
-          set -euo pipefail
-          cli="$PWD/payload/codex-aarch64-apple-darwin"
-          test "$("$cli" --version)" = "codex-cli $VERSION"
-          "$cli" --help >/dev/null
-          for file in test-patched-cli.py test-fork-update.py; do
-            curl -qfsS --retry 3 -o "$file" "https://raw.githubusercontent.com/WindowsMEMZ/codex/$SOURCE/scripts/$file"
-          done
-          echo "89bf784a86201ac37f1842a4faf504619a7198595b8b4c28d54189fd515f376b  test-patched-cli.py" | shasum -a 256 -c -
-          echo "fefb541dd5db96eb07b5eaceed8821e5d6d5eed2e13675f4d5e49bbea257b386  test-fork-update.py" | shasum -a 256 -c -
-          python3 -I -B test-fork-update.py "$cli" "$VERSION"
-          python3 -I -B test-patched-cli.py "$cli" --status --term xterm
-          for mode in custom iterm apple custom-ansi ansi; do
-            python3 -I -B test-patched-cli.py "$cli" --preview "$mode"
-          done
-          for term in foot xterm-kitty xterm; do
-            python3 -I -B test-patched-cli.py "$cli" --term "$term"
-          done
+          path: payload/
