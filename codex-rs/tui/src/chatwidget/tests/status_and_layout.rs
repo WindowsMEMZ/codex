@@ -6869,3 +6869,24 @@ async fn chatwidget_tall() {
         normalize_snapshot_paths(term.backend().vt100().screen().contents())
     );
 }
+
+#[tokio::test]
+async fn patched_output_speed_omitted_when_idle_interrupted_or_model_changes() {
+    let (mut chat, _rx, _ops) = make_chatwidget_manual(None).await;
+    chat.local_settings.tui.status_line = Some(vec!["model".into(), "output-speed".into()]);
+    chat.refresh_status_line();
+    assert!(!chat.status_line_text().unwrap().contains("tok/s"));
+    chat.on_task_started();
+    chat.turn_lifecycle.last_turn_id = Some("turn".into());
+    for reset in ["interrupt", "model", "closed"] {
+        chat.output_speed.label = Some("≈12.0 tok/s".to_owned());
+        chat.refresh_status_line();
+        assert!(chat.status_line_text().unwrap().contains("≈12.0 tok/s"));
+        match reset {
+            "interrupt" => chat.prepare_local_op_submission(&AppCommand::Interrupt),
+            "model" => chat.set_model("new-model"),
+            _ => chat.finish_closed_turn(),
+        }
+        assert!(!chat.status_line_text().unwrap().contains("tok/s"));
+    }
+}

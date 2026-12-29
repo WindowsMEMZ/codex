@@ -403,6 +403,7 @@ mod windows_sandbox_prompts;
 use self::status_state::StatusIndicatorState;
 use self::status_state::StatusState;
 use self::status_state::TerminalTitleStatusKind;
+mod output_speed;
 mod status_controls;
 mod status_surface_commands;
 mod status_surfaces;
@@ -854,6 +855,7 @@ pub(crate) struct ChatWidget {
     // Cached project-root display name keyed by cwd for status/title rendering.
     status_line_project_root_name_cache: Option<CachedProjectRootName>,
     // Cached git branch name for the status line (None if unknown).
+    output_speed: output_speed::OutputSpeed,
     status_line_branch: Option<String>,
     // CWD used to resolve the cached branch; change resets branch state.
     status_line_branch_cwd: Option<PathBuf>,
@@ -1308,6 +1310,7 @@ impl ChatWidget {
         self.update_due_hook_visibility();
         self.schedule_hook_timer_if_needed();
         self.tick_rate_limit_recovery_prompt(Instant::now());
+        self.tick_output_speed(Instant::now());
         self.bottom_pane.pre_draw_tick();
         // A settings save can close its picker between keypresses.
         if self.input_queue.wait_for_picker && !self.has_active_modal() {
@@ -2109,6 +2112,7 @@ impl ChatWidget {
             self.input_queue.user_turn_pending_start = true;
         }
         if matches!(op, AppCommand::Interrupt) && self.turn_lifecycle.agent_turn_running {
+            self.stop_output_speed();
             if let Some(controller) = self.stream_controller.as_mut() {
                 controller.clear_queue();
             }

@@ -128,6 +128,7 @@ pub(crate) enum StatusLineItem {
 
     /// Total output tokens generated.
     TotalOutputTokens,
+    OutputSpeed,
 
     /// Estimated credits attributed directly to the current enterprise thread.
     ThreadCredits,
@@ -217,6 +218,9 @@ impl StatusLineItem {
             }
             StatusLineItem::UsedTokens => "Total tokens used in session (omitted when zero)",
             StatusLineItem::TotalInputTokens => "Total input tokens used in session",
+            StatusLineItem::OutputSpeed => {
+                "Estimated visible output tokens per second while streaming"
+            }
             StatusLineItem::TotalOutputTokens => "Total output tokens used in session",
             StatusLineItem::ThreadCredits => {
                 "Estimated current-thread credits (Enterprise workspaces only; omitted when unavailable)"
@@ -265,6 +269,7 @@ impl StatusLineItem {
             StatusLineItem::ContextWindowSize => StatusSurfacePreviewItem::ContextWindowSize,
             StatusLineItem::UsedTokens => StatusSurfacePreviewItem::UsedTokens,
             StatusLineItem::TotalInputTokens => StatusSurfacePreviewItem::TotalInputTokens,
+            StatusLineItem::OutputSpeed => StatusSurfacePreviewItem::OutputSpeed,
             StatusLineItem::TotalOutputTokens => StatusSurfacePreviewItem::TotalOutputTokens,
             StatusLineItem::ThreadCredits => StatusSurfacePreviewItem::ThreadCredits,
             StatusLineItem::EstimatedThreadCost => StatusSurfacePreviewItem::EstimatedThreadCost,

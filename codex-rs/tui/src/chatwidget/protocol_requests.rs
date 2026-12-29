@@ -15,6 +15,7 @@ impl ChatWidget {
             return;
         }
 
+        self.stop_output_speed();
         let id = request.id().to_string();
         match request {
             ServerRequest::CommandExecutionRequestApproval { params, .. } => {

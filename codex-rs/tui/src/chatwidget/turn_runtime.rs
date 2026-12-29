@@ -52,6 +52,9 @@ impl ChatWidget {
     /// The bottom pane only has one running flag, but this module treats it as a derived state of
     /// both the agent turn lifecycle and MCP startup lifecycle.
     pub(super) fn update_task_running_state(&mut self) {
+        if !self.turn_lifecycle.agent_turn_running {
+            self.stop_output_speed();
+        }
         self.bottom_pane
             .set_persistent_turn(self.turn_lifecycle.is_persistent_turn());
         self.bottom_pane.set_task_running(

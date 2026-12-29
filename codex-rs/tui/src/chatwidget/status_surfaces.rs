@@ -208,10 +208,21 @@ impl ChatWidget {
         }
     }
 
+    pub(super) fn refresh_output_speed_label(&mut self) {
+        let selections = self.status_surface_selections();
+        self.refresh_status_line_from_selections(&selections);
+    }
+
     fn refresh_status_line_from_selections(&mut self, selections: &StatusSurfaceSelections) {
         if self.refresh_provider_footer() {
+            self.output_speed.enable(false);
             return;
         }
+        self.output_speed.enable(
+            selections
+                .status_line_items
+                .contains(&StatusLineItem::OutputSpeed),
+        );
         let enabled = !selections.status_line_items.is_empty();
         self.bottom_pane.set_status_line_enabled(enabled);
         if !enabled {
@@ -325,7 +336,7 @@ impl ChatWidget {
         self.refresh_terminal_title_from_selections(&selections);
     }
 
-    fn terminal_title_requires_action(&self) -> bool {
+    pub(super) fn terminal_title_requires_action(&self) -> bool {
         self.bottom_pane.terminal_title_requires_action()
     }
 
@@ -925,6 +936,7 @@ impl ChatWidget {
                     format_tokens_compact(self.status_line_total_usage().input_tokens)
                 )
             }),
+            StatusLineItem::OutputSpeed => self.output_speed.label.clone(),
             StatusLineItem::TotalOutputTokens => (!self.token_usage_pending).then(|| {
                 format!(
                     "{} out",
@@ -997,6 +1009,7 @@ impl ChatWidget {
             StatusSurfacePreviewItem::ContextWindowSize => StatusLineItem::ContextWindowSize,
             StatusSurfacePreviewItem::UsedTokens => StatusLineItem::UsedTokens,
             StatusSurfacePreviewItem::TotalInputTokens => StatusLineItem::TotalInputTokens,
+            StatusSurfacePreviewItem::OutputSpeed => StatusLineItem::OutputSpeed,
             StatusSurfacePreviewItem::TotalOutputTokens => StatusLineItem::TotalOutputTokens,
             StatusSurfacePreviewItem::ThreadCredits => StatusLineItem::ThreadCredits,
             StatusSurfacePreviewItem::EstimatedThreadCost => StatusLineItem::EstimatedThreadCost,

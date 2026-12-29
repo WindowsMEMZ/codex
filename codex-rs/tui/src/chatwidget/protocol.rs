@@ -63,6 +63,21 @@ impl ChatWidget {
         }
         self.thread_usage.replaying_turn_completion = replay_kind.is_some();
         let from_replay = replay_kind.is_some();
+        if from_replay
+            || matches!(
+                &notification,
+                ServerNotification::TurnStarted(_)
+                    | ServerNotification::TurnCompleted(_)
+                    | ServerNotification::ItemStarted(_)
+                    | ServerNotification::ItemCompleted(_)
+                    | ServerNotification::Error(_)
+                    | ServerNotification::ThreadTokenUsageUpdated(_)
+                    | ServerNotification::ReasoningSummaryTextDelta(_)
+                    | ServerNotification::ReasoningTextDelta(_)
+            )
+        {
+            self.stop_output_speed();
+        }
         let is_resume_initial_replay =
             matches!(replay_kind, Some(ReplayKind::ResumeInitialMessages));
         // A rename or a goal refresh on resume says nothing about the pending retry.
@@ -231,6 +246,13 @@ impl ChatWidget {
                             &notification.item_id,
                         ))
                 {
+                    if !from_replay {
+                        self.record_output_delta(
+                            &notification.turn_id,
+                            &notification.item_id,
+                            &notification.delta,
+                        );
+                    }
                     self.on_keyed_agent_message_delta(
                         (notification.turn_id, notification.item_id),
                         notification.delta,
@@ -239,6 +261,13 @@ impl ChatWidget {
             }
             ServerNotification::PlanDelta(notification) => {
                 self.restore_realtime_transcripts_before_turn(&notification.turn_id);
+                if !from_replay {
+                    self.record_output_delta(
+                        &notification.turn_id,
+                        &notification.item_id,
+                        &notification.delta,
+                    );
+                }
                 self.on_plan_delta(notification.delta);
             }
             ServerNotification::ReasoningSummaryTextDelta(notification) => {
