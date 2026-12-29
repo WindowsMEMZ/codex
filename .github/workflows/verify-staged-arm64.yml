@@ -15,7 +15,7 @@ jobs:
       github.ref_protected && github.actor_id == '45706356' && github.triggering_actor == 'WindowsMEMZ' &&
       github.event_name == 'push' && !github.event.deleted && !github.event.forced &&
       github.ref == 'refs/heads/release-helper/signing' && github.workflow_sha == github.sha
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - name: Verify Developer ID B57D8PP775 leaf 01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15 binary 81196e67be6cdd4ed16eeae4c77b97cdfbda9abb3e1a67a5e18e10e13c8ddf3c
