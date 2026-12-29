@@ -149,6 +149,13 @@ class Checks(unittest.TestCase):
             with self.assertRaisesRegex(guard.Rejected, "signed leaf fingerprint"):
                 guard.verify_signature("inert", TEAM, "0" * 64)
 
+    def test_codesign_error_is_redacted(self):
+        result = guard.subprocess.CompletedProcess([], 1, b"private fixture: errSecInternalComponent")
+        with patch.object(guard.subprocess, "run", return_value=result):
+            with self.assertRaises(guard.Rejected) as caught:
+                guard.system(guard.CODESIGN, "--force", "fixture")
+        self.assertEqual(str(caught.exception), "codesign --force failed: errSecInternalComponent")
+
     def test_isolated_keychain_cleanup_and_arguments(self):
         for fail in (None, "import", "set-key-partition-list", "--force"):
             calls = []
@@ -175,6 +182,7 @@ class Checks(unittest.TestCase):
                         guard.import_and_sign(exe, request, FAKE, "fixture", root)
                 else:
                     guard.import_and_sign(exe, request, FAKE, "fixture", root)
+                    self.assertEqual(exe.stat().st_mode & 0o777, 0o700)
                     signed, = [a for a in calls if a[0] == guard.CODESIGN]
                     self.assertEqual(signed[-7:], (SELECTOR, "--identifier", guard.IDENTIFIER,
                                                   "--timestamp", "--options", "runtime", exe))

@@ -156,6 +156,19 @@ def system(*args):
     result = subprocess.run(args, env={"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin",
                                       "LC_ALL": "C"}, stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+    if result.returncode and args[0] == CODESIGN:
+        # Never forward the raw diagnostic, which can mention a personal identity.
+        known = ("errSecInternalComponent", "errSecInteractionNotAllowed", "errSecAuthFailed",
+                 "User interaction is not allowed", "unable to build chain", "no identity found",
+                 "specified item could not be found", "not found in keychain", "ambiguous",
+                 "timestamp service", "timestamp server", "timestamp could not be", "CSSMERR_TP",
+                 "resource fork", "invalid or unsupported format", "unrecognized", "not executable",
+                 "invalid signature", "not signed", "not valid", "satisfy", "codesign_allocate",
+                 "permission denied", "invalid argument", "unsupported", "file format",
+                 "network connection", "invalid entitlements", "not trusted", "unknown error")
+        message = result.stdout.lower()
+        matches = [label for label in known if label.lower().encode() in message]
+        raise Rejected("codesign " + args[1] + " failed: " + ", ".join(matches or ["unclassified"]))
     require(result.returncode == 0, "macOS tool failed: " + Path(args[0]).name)
     return result.stdout.decode(errors="replace")
 
@@ -238,6 +251,9 @@ def import_and_sign(exe, p, encoded, password, parent):
             system(SEC, "create-keychain", "-p", lock, kc)
             system(SEC, "set-keychain-settings", "-lut", "300", kc)
             system(SEC, "unlock-keychain", "-p", lock, kc)
+            # codesign and the system trust service both resolve the identity.
+            # Keep system intermediates available and restore the search list in finally.
+            system(SEC, "list-keychains", "-d", "user", "-s", kc, *old)
             with p12.open("xb") as output:
                 output.write(raw)
             try:
@@ -249,6 +265,8 @@ def import_and_sign(exe, p, encoded, password, parent):
                 system(SEC, "find-certificate", "-a", "-Z", kc), p)
             system(SEC, "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", lock, kc)
             require(digest(exe) == p["binary_sha256"], "input changed before signing")
+            # Restore the Mach-O execution mode stripped by the data-only ZIP reader.
+            exe.chmod(0o700)
             system(CODESIGN, "--force", "--keychain", kc, "--sign", selector,
                    "--identifier", IDENTIFIER, "--timestamp", "--options", "runtime", exe)
             return team, leaf
