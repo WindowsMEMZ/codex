@@ -6,7 +6,7 @@ on:
 
 permissions:
   actions: read
-  contents: read  # Only verification for this release. Publishing requires contents: write.
+  contents: write
 
 concurrency:
   group: publish-verified-arm64
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'WindowsMEMZ/codex' && github.ref == 'refs/heads/release-helper/arm64' && !github.event.deleted
+    if: github.repository == 'WindowsMEMZ/codex' && github.ref == 'refs/heads/release-helper/arm64' && !github.event.deleted && !github.event.forced && github.actor_id == '45706356' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -34,15 +34,16 @@ jobs:
           # For each authorized release, update these pins on this branch only.
           # Pushing this file will create a missing tag and draft only when draft_id is None.
           repo = "WindowsMEMZ/codex"
-          tag = "rust-v0.180.0-wmemz.2"
-          sha = "c25132782d02784d652881eca40b8d4079e58b57"
-          run_id, attempt, artifact_id = 52462300678, 4, 18126363306
-          draft_id = 502072961
-          verify_only = True  # Set False only to publish a newly authorized draft.
-          notes = "Unofficial WindowsMEMZ build of Codex CLI for Apple Silicon macOS. Based on [OpenAI rust-v0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) at `cc8ab2ea5654c15673ca3095fee461c88429a0c3` and [the previous fork hotfix](https://github.com/WindowsMEMZ/codex/releases/tag/rust-v0.180.0-wmemz.1) at `c152ec2d8b9dd22eb4dd962765f49c5de85575a0`.\n\n### Upgrade from earlier fork builds\n\nRun Homebrew directly for this first upgrade. The earlier CLI updater still points to the upstream distribution.\n\n```sh\nbrew update\nbrew upgrade --cask WindowsMEMZ/tap/codex\ncodex --version\n```\n\nExpect `codex-cli 0.180.0-wmemz.2`. For installation or migration, see the [Tap README](https://github.com/WindowsMEMZ/homebrew-tap#readme). This executable is ad hoc signed, without Apple Developer ID signing or notarization.\n\n### WindowsMEMZ update channel\n\n- Startup checks, release links, CLI update diagnostics, the confirmation screen and `codex update` use WindowsMEMZ. The CLI shows the fork revision while app-server protocol versions retain the base version.\n- Standard Apple Silicon Homebrew installations check the published [Cask](https://github.com/WindowsMEMZ/homebrew-tap/blob/main/Casks/codex.rb) as inert data. A release alone cannot advance this channel. After checking the receipt and matching the local Cask to the public version and ZIP SHA-256, the updater runs `brew upgrade --cask WindowsMEMZ/tap/codex`. An outdated Tap may first require `brew update`.\n- Manual installations check this fork's Releases and show migration instructions. There is no official npm, installer or implicit daemon fallback. Explicit daemon and desktop management remain separate.\n- The two channels use separate 20-hour caches. Background checks may first show an update on the next launch. The existing `check_for_update_on_startup = false` setting still works. Hotfix revisions sort numerically after the stable base.\n\nPrevious fixes for effort and Fast, same-session Esc continuation, and scrollback images remain. Compatible custom Apple Terminal builds can use `CODEX_ITERM2_IMAGES=1 codex --no-alt-screen`.\n\n### Verification\n\n[Native macOS arm64 build](https://github.com/WindowsMEMZ/codex/actions/runs/52462300678/attempts/4) for `c25132782d02784d652881eca40b8d4079e58b57` checked the architecture, signature integrity, version, help, manual update guidance and checksum. Focused Linux tests and loopback CLI PTYs covered source isolation, cache and version handling, Homebrew arguments, previous request settings, interruption and image previews. No live model or personal Mac GUI was used. See [testing and maintenance](https://github.com/WindowsMEMZ/codex/blob/c25132782d02784d652881eca40b8d4079e58b57/docs/patched-cli.md).\n\n| File | SHA-256 |\n| --- | --- |\n| `codex-aarch64-apple-darwin.zip` | `6ac322b1352341fffe5c8b91e6fe3c1ca042cb5d5cadfa1ec6093c48b8c4d079` |\n| `codex-aarch64-apple-darwin` inside the ZIP | `362a84f5a29299e7dd2902adb9dcdf2652489a248e39fcfa5d7a13eb47f9dd56` |"
+          pins = {'regression_job': 162480126379, 'regression_attempt': 2, 'candidate': '1d7582504c5f81af3614dc2552235045be88866a', 'signer': 'e1954d907750d1f5fa2623a158ba5d9026376f2e', 'version': '0.180.0-wmemz.3', 'run': 52512461309, 'artifact': 18140123247, 'zip': '781f903819f271baffe45b2dabc05b3e4136fb503f3139ddafbcedbb8e41bfe9', 'binary': 'ed67c8f2d1042488ebfc6dea909160b51682fbdea1616848fbbd8f6f5faa3b34', 'team': 'B57D8PP775', 'leaf_sha256': '01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15'}
+          tag = "rust-v" + pins["version"]
+          sha = pins["candidate"]
+          run_id, attempt, artifact_id = pins["run"], 1, pins["artifact"]
+          draft_id = None
+          verify_only = False
+          notes = "Unofficial WindowsMEMZ Codex CLI for Apple Silicon macOS. Based on [OpenAI rust-v0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) at `cc8ab2ea5654c15673ca3095fee461c88429a0c3`, with [the previous fork hotfix](https://github.com/WindowsMEMZ/codex/releases/tag/rust-v0.180.0-wmemz.2) at `c25132782d02784d652881eca40b8d4079e58b57`. Tested CLI source [1d7582504c5f81af3614dc2552235045be88866a](https://github.com/WindowsMEMZ/codex/commit/1d7582504c5f81af3614dc2552235045be88866a).\n\n### What's new\n\n- Inline scrollback now wraps the status line to the available width. Long paths, styled text and multiline providers retain their own rows above shortcuts. The draft and physical terminal height still take precedence.\n- Select `output-speed` in `/statusline` or append it to the existing `tui.status_line` list. The built-in footer can show `≈42.3 tok/s` while the model streams visible text. A local o200k_base tokenizer estimates the rate over a short sliding window. Hidden reasoning, tool output and initial waiting time are excluded. This is an estimate, unsuitable for billing.\n- Developer ID Application signature with identifier `com.windowsmemz.codex`, Team ID `B57D8PP775`, hardened runtime and secure timestamp. The public leaf certificate SHA-256 is `01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15`. This release has not been notarized. Gatekeeper checks still apply and Keychain may ask for access on first use or after a signing identity change.\n\nThe fork's update channel, iTerm2 previews, effort and Fast changes during a turn and same-session `/continue` after Esc remain available.\n\n### Upgrade\n\nFrom the WindowsMEMZ Tap version `0.180.0-wmemz.2`, run `codex update` once the [Tap](https://github.com/WindowsMEMZ/homebrew-tap) lists this release. Earlier versions can use the fully qualified Homebrew command.\n\n```sh\nbrew update\nbrew upgrade --cask WindowsMEMZ/tap/codex\ncodex --version\n```\n\nExpect `codex-cli 0.180.0-wmemz.3`. New users can run `brew install --cask WindowsMEMZ/tap/codex`. See [installation and migration](https://github.com/WindowsMEMZ/homebrew-tap#readme).\n\n### Verification\n\n[Native arm64 build](https://github.com/WindowsMEMZ/codex/actions/runs/52492094387/attempts/3) and [isolated signing](https://github.com/WindowsMEMZ/codex/actions/runs/52512461309/job/162461483089) and [clean-host tests](https://github.com/WindowsMEMZ/codex/actions/runs/52515505783/attempts/2). The original downstream test job could not acquire a Mac. The separate clean-host run verified the exact same signed artifact without re-signing. Checked the signature, designated requirement and digests separately from the build. The signed CLI passed version, help, manual update guidance and loopback PTY tests covering status, interruption, model settings and image protocol output. No live model, personal Mac Keychain or GUI terminal rendering test was performed for this artifact.\n\n| File | SHA-256 |\n| --- | --- |\n| `codex-aarch64-apple-darwin.zip` | `781f903819f271baffe45b2dabc05b3e4136fb503f3139ddafbcedbb8e41bfe9` |\n| `codex-aarch64-apple-darwin` inside the ZIP | `ed67c8f2d1042488ebfc6dea909160b51682fbdea1616848fbbd8f6f5faa3b34` |"
           notes_hash = hashlib.sha256(notes.encode()).hexdigest()
-          zip_hash = "6ac322b1352341fffe5c8b91e6fe3c1ca042cb5d5cadfa1ec6093c48b8c4d079"
-          binary_hash = "362a84f5a29299e7dd2902adb9dcdf2652489a248e39fcfa5d7a13eb47f9dd56"
+          zip_hash = pins["zip"]
+          binary_hash = pins["binary"]
 
           def require(ok, message):
               if not ok:
@@ -69,36 +70,161 @@ jobs:
                   obj = api("git/tags/" + obj["sha"])["object"]
               require(obj["type"] == "commit" and obj["sha"] == sha, "Tag mismatch")
 
-          run = api(f"actions/runs/{run_id}/attempts/{attempt}")
-          require(run["id"] == run_id and run["run_attempt"] == attempt
-                  and run["head_repository"]["full_name"] == repo and run["head_sha"] == sha
-                  and run["head_branch"] == f"patched/{tag}" and run["event"] == "push"
-                  and run["path"] == ".github/workflows/patched-macos.yml"
-                  and run["status"] == "completed" and run["conclusion"] == "success", "Wrong build")
-          artifact = api(f"actions/artifacts/{artifact_id}")
-          origin = artifact["workflow_run"]
-          require(artifact["id"] == artifact_id and origin["id"] == run_id and not artifact["expired"]
-                  and origin["head_repository_id"] == origin["repository_id"] == run["head_repository"]["id"]
-                  and origin["head_sha"] == sha and artifact["name"] == f"codex-arm64-{sha}"
-                  and artifact["digest"] == "sha256:" + zip_hash, "Wrong artifact")
+          import base64, re, stat
+          REPO = "WindowsMEMZ/codex"
+          REPO_ID = 1513835207
+          SIGNING = "release-helper/signing"
+
+
+          def check(ok, reason):
+              if not ok:
+                  raise ValueError(reason)
+
+
+          def verify_separate_regression(pins, get, original):
+              """One staged artifact whose first arm64 job never acquired a runner."""
+              check(pins["run"] == 52512461309 and pins["artifact"] == 18140123247
+                    and pins["signer"] == "e1954d907750d1f5fa2623a158ba5d9026376f2e"
+                    and pins["candidate"] == "1d7582504c5f81af3614dc2552235045be88866a"
+                    and pins["zip"] == "781f903819f271baffe45b2dabc05b3e4136fb503f3139ddafbcedbb8e41bfe9"
+                    and pins["version"] == "0.180.0-wmemz.3", "staging pins")
+              check({j["name"]: j["id"] for j in original} == {
+                  "inspect": 162461371025, "sign": 162461483089, "regression": 162463020625},
+                  "original jobs")
+              missing, = [j for j in original if j["name"] == "regression"]
+              check(missing["conclusion"] == "cancelled" and not missing["runner_name"]
+                    and not missing["steps"], "original regression must have had no runner")
+              revision = "08c03f0c97a5117279ec30761f0786f160c62f1e"
+              attempt = pins["regression_attempt"]
+              check(type(attempt) is int and 1 <= attempt <= 7, "regression attempt")
+              for n in range(1, attempt + 1):
+                  path = f"actions/runs/52515505783/attempts/{n}"
+                  run = get(path)
+                  check(run["id"] == 52515505783 and run["run_attempt"] == n
+                        and run["workflow_id"] == 472905766 and run["event"] == "push"
+                        and run["path"] == ".github/workflows/verify-staged-arm64.yml"
+                        and run["head_sha"] == revision and run["head_branch"] == SIGNING
+                        and run["actor"]["id"] == run["triggering_actor"]["id"] == 45706356
+                        and run["status"] == "completed", "clean host provenance")
+                  for field in ("repository", "head_repository"):
+                      check(run[field]["full_name"] == REPO and run[field]["id"] == REPO_ID,
+                            "clean host repo")
+                  jobs = get(path + "/jobs")
+                  check(jobs["total_count"] == len(jobs["jobs"]) == 1, "one clean job")
+                  job, = jobs["jobs"]
+                  check(job["run_attempt"] == n and job["head_sha"] == revision
+                        and job["name"] == "regression" and job["run_id"] == run["id"],
+                        "clean job source")
+                  if n < attempt:
+                      check(run["conclusion"] == "failure" and job["conclusion"] == "cancelled"
+                            and not job["steps"] and not job["runner_name"], "earlier runner")
+                      continue
+                  check(run["conclusion"] == job["conclusion"] == "success"
+                        and job["id"] == pins["regression_job"] and job["runner_name"]
+                        and all(s["conclusion"] == "success" for s in job["steps"])
+                        and any(s["name"] == "Exercise the signed CLI without signing credentials"
+                                for s in job["steps"]), "actual CLI regression")
+                  return job
+
+
+          def validate(pins, get):
+              # The tag points to the CLI source, not the signing workflow's head commit.
+              for key, length in (("candidate", 40), ("signer", 40), ("zip", 64), ("binary", 64)):
+                  check(re.fullmatch("[a-f0-9]{%d}" % length, pins[key]), "invalid " + key)
+              for key in ("run", "artifact"):
+                  check(type(pins[key]) is int and pins[key] > 0, "invalid " + key)
+              check(pins["candidate"] != pins["signer"], "source and signer must be independent")
+              check(re.fullmatch("[A-Z0-9]{10}", pins["team"]), "invalid Team ID")
+              check(re.fullmatch("[a-f0-9]{64}", pins["leaf_sha256"]), "invalid leaf fingerprint")
+              check(re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-wmemz\.[1-9]\d*)?",
+                                 pins["version"], re.ASCII), "invalid version")
+              check(pins["version"] not in {"0.180.0", "0.180.0-wmemz.1", "0.180.0-wmemz.2"},
+                    "legacy release")
+              run_id = pins["run"]
+              attempt = f"actions/runs/{run_id}/attempts/1"
+              separate = run_id == 52512461309
+              run = get(attempt)
+              check(run["id"] == run_id and run["run_attempt"] == 1 and run["workflow_id"] == 472734900
+                    and run["actor"]["id"] == run["triggering_actor"]["id"] == 45706356
+                    and run["head_branch"] == SIGNING and run["head_sha"] == pins["signer"]
+                    and run["path"] == ".github/workflows/developer-id-signing.yml"
+                    and run["event"] == "push" and run["status"] == "completed"
+                    and run["conclusion"] == ("failure" if separate else "success"), "signing workflow")
+              for field in ("repository", "head_repository"):
+                  check(run[field]["full_name"] == REPO and run[field]["id"] == REPO_ID, "signing repo")
+              jobs = get(attempt + "/jobs")
+              check(jobs["total_count"] == len(jobs["jobs"]) == 3
+                    and {j["name"] for j in jobs["jobs"]} == {"inspect", "sign", "regression"}
+                    and all(j["run_id"] == run_id and j["run_attempt"] == 1
+                            and j["head_sha"] == pins["signer"] for j in jobs["jobs"]), "signer jobs")
+              verified = jobs["jobs"]
+              if separate:
+                  regression = verify_separate_regression(pins, get, verified)
+                  verified = [j for j in verified if j["name"] != "regression"]
+              else:
+                  regression, = [j for j in verified if j["name"] == "regression"]
+              check(all(j["conclusion"] == "success" for j in verified), "skipped or failed job")
+              check(all(j["run_id"] == run_id and j["run_attempt"] == 1 and j["head_sha"] == pins["signer"]
+                        and j["steps"] and all(s["conclusion"] == "success" for s in j["steps"])
+                        for j in verified), "job steps")
+              body = get("contents/.github/signing/request.json?ref=" + pins["signer"])
+              request = json.loads(base64.b64decode(body["content"]))
+              check(request["mode"] == "sign" and request["head"] == pins["candidate"]
+                    and (request["team"], request["leaf_sha256"]) in (
+                        ("environment", "environment"), (pins["team"], pins["leaf_sha256"]))
+                    and request["version"] == pins["version"], "signing request")
+              # GitHub expands this clean-host step title from the isolated signer's
+              # public outputs. Require the exact identity, leaf and binary it verified.
+              if separate or request["team"] == "environment":
+                  expected = f"Verify Developer ID {pins['team']} leaf {pins['leaf_sha256']} binary {pins['binary']}"
+                  check(any(step["name"] == expected for step in regression["steps"]), "verified public identity")
+              check(request["binary_sha256"] != pins["binary"] and request["zip_sha256"] != pins["zip"]
+                    and request["artifact"] != pins["artifact"], "unsigned pins")
+              source = get("git/ref/heads/patched/rust-v" + pins["version"])
+              check(source["object"]["sha"] == pins["candidate"], "source branch changed")
+              artifact = get("actions/artifacts/" + str(pins["artifact"]))
+              origin = artifact["workflow_run"]
+              check(artifact["id"] == pins["artifact"] and not artifact["expired"]
+                    and run["run_started_at"] <= artifact["created_at"] <= run["updated_at"]
+                    and artifact["name"] == "signed-arm64-" + pins["candidate"]
+                    and origin["id"] == run_id and origin["head_sha"] == pins["signer"]
+                    and origin["head_branch"] == SIGNING
+                    and origin["repository_id"] == origin["head_repository_id"] == REPO_ID
+                    and artifact["digest"] == "sha256:" + pins["zip"], "signed artifact")
+              return artifact
+
+
+          def verify_archive(archive, artifact, pins):
+              check(768 * 1024 * 1024 >= archive.stat().st_size == artifact["size_in_bytes"], "archive size")
+              with archive.open("rb") as data:
+                  check(hashlib.file_digest(data, "sha256").hexdigest() == pins["zip"], "archive digest")
+              binary = "codex-aarch64-apple-darwin"
+              with zipfile.ZipFile(archive) as z:
+                  check(sorted(z.namelist()) == [binary, binary + ".sha256"], "archive members")
+                  for member in z.infolist():
+                      check(stat.S_IFMT(member.external_attr >> 16) in (0, stat.S_IFREG)
+                            and not member.flag_bits & 1, "member type")
+                      check(0 < member.file_size <= (768 * 1024 * 1024 if member.filename == binary else 160),
+                            "member size")
+                  check(z.getinfo(binary).external_attr >> 16 & 0o100, "missing executable bit")
+                  with z.open(binary) as stream:
+                      header = stream.read(16)
+                      magic, cpu, _, kind = struct.unpack("<IIII", header)
+                      check((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 2), "Mach-O architecture")
+                      result = hashlib.sha256(header)
+                      while data := stream.read(1024 * 1024):
+                          result.update(data)
+                      check(result.hexdigest() == pins["binary"], "binary hash")
+                  check(z.read(binary + ".sha256") == f"{pins['binary']}  {binary}\n".encode(), "checksum")
+
+
+          artifact = validate(pins, api)
 
           binary = "codex-aarch64-apple-darwin"
           archive = pathlib.Path(binary + ".zip")
           checksum = pathlib.Path(archive.name + ".sha256")
           download(f"actions/artifacts/{artifact_id}/zip", archive, zip_hash)
-          with zipfile.ZipFile(archive) as src:
-              require(sorted(src.namelist()) == [binary, binary + ".sha256"], "Unexpected ZIP entries")
-              require((src.getinfo(binary).external_attr >> 16) & 0o100, "Missing executable bit")
-              require(src.read(binary + ".sha256").decode().strip() == f"{binary_hash}  {binary}",
-                      "Wrong binary checksum file")
-              with src.open(binary) as exe:
-                  header = exe.read(16)
-                  magic, cpu, _, kind = struct.unpack("<IIII", header)
-                  require((magic, cpu, kind) == (0xfeedfacf, 0x0100000c, 2), "Wrong Mach-O architecture")
-                  digest = hashlib.sha256(header)
-                  while block := exe.read(1024 * 1024):
-                      digest.update(block)
-                  require(digest.hexdigest() == binary_hash, "Wrong executable hash")
+          verify_archive(archive, artifact, pins)
           checksum.write_text(f"{zip_hash}  {archive.name}\n")
           expected = {archive.name: zip_hash, checksum.name: hashlib.sha256(checksum.read_bytes()).hexdigest()}
           if draft_id is None and not verify_only:
@@ -117,7 +243,7 @@ jobs:
               require(created["ref"] == ref and created["object"]["sha"] == sha, "Ref creation failed")
               verify_tag()
               draft = api("releases", "-X", "POST", "-f", f"tag_name={tag}", "-f", f"target_commitish={sha}",
-                          "-f", f"name=Codex CLI {tag.removeprefix('rust-v')} · WindowsMEMZ updates (unofficial, Apple Silicon)",
+                          "-f", f"name=Codex CLI {tag.removeprefix('rust-v')} · WindowsMEMZ Developer ID (unofficial, Apple Silicon)",
                           "-F", "draft=true", "-F", "prerelease=false", "-f", f"body={notes}")
               draft_id = draft["id"]
               print("New draft", draft_id, flush=True)
