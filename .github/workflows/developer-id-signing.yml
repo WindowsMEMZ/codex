@@ -23,7 +23,7 @@ jobs:
       github.ref == 'refs/heads/release-helper/signing' &&
       github.workflow_ref == 'WindowsMEMZ/codex/.github/workflows/developer-id-signing.yml@refs/heads/release-helper/signing' &&
       github.workflow_sha == github.sha
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     outputs:
       mode: ${{ steps.inspect.outputs.mode }}
@@ -39,12 +39,18 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          test "$(uname -m)" = arm64
+          # Apple signing tools inspect arm64 Mach-O files without executing them.
+          # Only the regression job runs the CLI, on a separate Apple Silicon Mac.
+          if [[ "$GITHUB_JOB" == regression ]]; then
+            test "$(uname -m)" = arm64
+          else
+            test "$(uname -m)" = x86_64
+          fi
           for file in guard.py request.json; do
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
           done
-          echo "479808fc2f487b2e6588e660425892879b13a5ed78f8164629832594cf8f5aa7  guard.py" | shasum -a 256 -c -
+          echo "aa98e5c6c362edcf447a2e9867d2f07991b3c8e1ff2801d1c80860a9abf7ee8c  guard.py" | shasum -a 256 -c -
       - name: Exercise acceptance, rejection and temporary keychain cleanup without credentials
         shell: bash
         env:
@@ -72,7 +78,7 @@ jobs:
       github.workflow_sha == github.sha && github.run_attempt == 1
     needs: inspect
     environment: developer-id-signing
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     outputs:
       artifact: ${{ steps.stage.outputs.artifact-id }}

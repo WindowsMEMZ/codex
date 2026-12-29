@@ -250,7 +250,7 @@ def main():
     require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_REF"] == REF
             and os.environ["GITHUB_ACTOR_ID"] == "45706356"
             and os.environ["GITHUB_TRIGGERING_ACTOR"] == "WindowsMEMZ"
-            and os.environ["GITHUB_EVENT_NAME"] == "push" and platform.machine() == "arm64"
+            and os.environ["GITHUB_EVENT_NAME"] == "push" and platform.machine() == ("arm64" if action == "regression" else "x86_64")
             and sys.platform == "darwin", "runner context")
     folder = Path("payload")
     exe = folder / BINARY
