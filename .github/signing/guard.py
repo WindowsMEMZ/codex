@@ -72,7 +72,7 @@ def valid_request(p):
     else:
         require(re.fullmatch("[A-Z0-9]{10}", p["team"] or ""), "Team ID")
         require(re.fullmatch("[a-f0-9]{64}", p["leaf_sha256"] or ""), "leaf fingerprint")
-        require(p["version"] not in {"0.180.0", "0.180.0-wmemz.1", "0.180.0-wmemz.2", "0.180.0-wmemz.3"},
+        require(p["version"] not in {"0.180.0", "0.180.0-wmemz.1", "0.180.0-wmemz.2", "0.180.0-wmemz.3", "0.180.0-wmemz.4"},
                 "already released version")
 
 

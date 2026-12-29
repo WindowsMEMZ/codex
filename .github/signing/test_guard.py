@@ -42,7 +42,7 @@ class Checks(unittest.TestCase):
             guard.valid_request(dict(fake, team="environment", leaf_sha256="environment"))
         with self.assertRaises(guard.Rejected):
             guard.valid_request(dict(fake, team="environment"))
-        for overrides in (dict(team=None), dict(leaf_sha256=None), dict(version="0.180.0-wmemz.2")):
+        for overrides in (dict(team=None), dict(leaf_sha256=None), dict(version="0.180.0-wmemz.2"), dict(version="0.180.0-wmemz.4")):
             with self.assertRaises(guard.Rejected):
                 guard.valid_request({**fake, **overrides})
 
