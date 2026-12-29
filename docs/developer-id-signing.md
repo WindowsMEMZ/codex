@@ -16,16 +16,20 @@ them or put them in source, repository secrets, build jobs, caches or artifacts.
    The ordinary macOS build executes candidate code without the signing environment.
 2. Review `.github/signing/request.json` against the precise source SHA,
    version, native run, attempt, job, artifact ID, original ZIP and binary SHA-256.
-   For this owner's Environment set both `team` and `leaf_sha256` to
-   `environment`. The isolated job requires exactly one valid Developer ID
-   Application identity from that Environment's P12. It passes only the public
-   team and fingerprint to both verification steps. To pre-pin an identity
-   instead, supply its Team ID and lowercase leaf SHA-256 together. Check the helper's pinned hashes and regression
-   script versions. Test without keys first.
+   Pin the SHA-256 of the entire input `SHA256SUMS` in `sums_sha256`.
+   Check the original release archive, all 42 paths and the hashes of
+   third-party files against the independently reviewed
+   `.github/signing/inventory.py`. Update both copies of the upstream
+   inventory, the build workflow pin and the hashes in this workflow.
+   Inspect in audit mode with both identity fields null and the literal
+   `false &&` lock. Before switching to sign mode, require a successful
+   audit and pin both public identity fields. Use Team `B57D8PP775` and
+   the exact approved leaf fingerprint in the guard. A renewal requires
+   a new review. Run the offline fixtures with the helper files alongside
+   the manifest.
 
    ```sh
    (cd .github/signing && python3 -I -B test_guard.py)
-   python3 -I -B scripts/test-signed-handoff.py
    ```
 
 3. Only after review, set mode to `sign` and unlock the workflow for the
@@ -39,16 +43,26 @@ them or put them in source, repository secrets, build jobs, caches or artifacts.
    requirement, hardened runtime, trusted timestamp and signature. A fresh
    Apple Silicon runner without the environment must verify and run the staged signed ZIP.
    Skipped or failed signing or regression jobs block publication.
-4. Record the signed artifact under `signed-arm64-<candidate>`. The
-   read-only preflight takes a reviewed JSON object with keys `candidate`,
-   `signer` (signing workflow SHA), `version`, `run`, `artifact`, `team`,
-   `leaf_sha256`, `zip` and `binary`. Use signed SHA-256 values and numeric IDs.
+4. Restore the audit lock as soon as staging completes. Independently pin
+   `verify-staged-arm64.yml` to the signing SHA and signed artifact. It runs
+   separately on a clean Apple Silicon runner without a signing environment.
+   Verify all hashes and signatures before running anything. Require both
+   helper tests, including an external V8 request from the real CLI with
+   in-process fallback disabled, and all previous PTY tests. Never retry
+   signing to recover a runner capacity failure. Retry the independent
+   regression workflow only for a cancellation with no runner and no steps.
+5. Record the signed artifact under `signed-arm64-<candidate>`. The read-only
+   preflight uses the `pins` object in the publication workflow, including
+   the original signer and regression commit, run and job IDs, individual
+   signed executable hashes, the new `SHA256SUMS` digest and the exact ZIP
+   digest. Refresh the embedded copies of the verifier and inventory.
+   The original single-binary handoff script only applies to .3.
 
    ```sh
-   python3 -I -B scripts/verify-signed-handoff.py pins.json codex-aarch64-apple-darwin.zip
+   python3 -I -B scripts/verify-signed-package.py pins.json codex-aarch64-apple-darwin.zip
    ```
 
-5. Use the separate `release-helper/arm64`
+6. Use the separate `release-helper/arm64`
    workflow with the same signed provenance checks and the existing
    immutable tag, draft, Mach-O and asset checks. Tag the tested CLI source.
    Upload the signed ZIP byte for byte and its checksum. Verify public assets
@@ -64,24 +78,24 @@ notarize the binary, grant Keychain access or change Gatekeeper settings.
 
 After the signed artifact is staged, restore both the literal `false &&`
 in the signing condition and `"mode": "audit"` with null identity fields.
-Refresh the request hash. Keep the source SHA and both input digests in
+Refresh the request hash. Keep the source SHA and all input digests in
 the audit record. Never sign twice to retry a downstream job. The original
 signing workflow commit and the exact signed artifact ID stay pinned in
 the publication workflow even after re-locking. Restore verification-only
 mode with read permissions on the publication branch after release.
 
-For `0.180.0-wmemz.3` the signing commit is
-`e1954d907750d1f5fa2623a158ba5d9026376f2e`, run
-[52512461309](https://github.com/WindowsMEMZ/codex/actions/runs/52512461309),
-artifact `18140123247`. Use the signed CLI source branch as the next patch
-baseline. Do not merge either helper into the product.
+## Runtime inventory
 
-The original arm64 regression job could not acquire a runner. The GitHub
-job retry skipped regression, so it provides no test evidence. The separate
-[arm64 checks](https://github.com/WindowsMEMZ/codex/actions/runs/52515505783/attempts/2)
-on the same signed artifact succeeded with no signing environment. For this
-handoff alone, include `regression_attempt` 2 and `regression_job` 162480126379.
-The verifier checks both workflow commits, the exact staging jobs, previous
-unassigned jobs with no steps, the independent job with successful verification
-and CLI steps, and the published artifact hashes. Future runs use the ordinary
-three successful jobs by default.
+The CLI, Code Mode host, executor and voice host are compiled together from
+the candidate revision. Only the V8 host receives the upstream JIT entitlements.
+Only the voice host receives the upstream audio-input entitlement. Its 25 pinned
+private dynamic libraries and plugins must carry the same Team ID for library
+validation. Keep source inventory and license files, refresh library hashes,
+the voice manifest and `SHA256SUMS`. Do not re-sign ripgrep. Inspect the
+entitlements as raw property lists with `codesign -d --entitlements :-`.
+Never execute candidate code in a job that can receive signing secrets.
+
+For `0.180.0-wmemz.4` use candidate `c1f7098cf11f226186705d1f04d70ad482ff5003`,
+[signing run 52542839631](https://github.com/WindowsMEMZ/codex/actions/runs/52542839631),
+artifact `18153133240`, signer `35eda7604278ee5f93f0eb2ca378f57ecb655434`.
+Neither helper branch should be merged into the product.
