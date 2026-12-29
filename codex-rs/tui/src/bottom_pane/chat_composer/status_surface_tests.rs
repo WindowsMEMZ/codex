@@ -1343,3 +1343,63 @@ fn activity_shortcut_help_follows_runtime_binding() {
     }
     insta::assert_snapshot!(snapshots.join("\n---\n"));
 }
+
+#[test]
+fn patched_scrollback_status_reflows_at_graphemes_and_keeps_input_and_hints() {
+    let mut composer = composer();
+    let options = ComposerRenderOptions {
+        wrap_scrollback_status: true,
+        ..Default::default()
+    };
+    let path = format!("~/项目/{}👩‍💻e\u{301}", "longpath".repeat(9));
+    for percent in [0, 87] {
+        let label = format!("MODEL · {path} · Context {percent}% used");
+        composer.set_status_line(Some(Line::from(label.clone().green()).into()));
+        for width in [24, 160, 12, 36] {
+            let area = Rect::new(
+                0,
+                0,
+                width,
+                composer.desired_height_with_options(width, options),
+            );
+            let layout = composer.layout_with_options(area, options);
+            let (buf, rows) = render_status(&composer, area, options);
+            let compact = |s: &str| s.split_whitespace().collect::<String>();
+            assert_eq!(compact(&rows.join("")), compact(&label));
+            assert!(
+                buf.content
+                    .iter()
+                    .any(|cell| cell.symbol() == "👩‍💻" && cell.fg == ratatui::style::Color::Green)
+            );
+            assert!(layout.textarea.bottom() <= layout.status.y);
+            assert!(layout.status.bottom() <= layout.footer.y);
+            assert!(composer.cursor_pos_with_options(area, options).unwrap().1 < layout.status.y);
+            if width == 24 {
+                assert!(rows.len() > 4);
+            }
+            if width == 160 {
+                assert_eq!(rows.len(), 1);
+            }
+        }
+        for width in 0..9 {
+            for height in 1..7 {
+                let (_, rows) = render_status(&composer, Rect::new(0, 0, width, height), options);
+                assert!(!rows.join("").contains('…'));
+            }
+        }
+    }
+}
+
+#[test]
+fn patched_scrollback_status_preserves_multiline_provider() {
+    let mut composer = composer();
+    let tree: crate::ui_tree::UiTree = r#""one\ntwo\nthree\nfour\nfive""#.parse().unwrap();
+    composer.set_status_line(Some(tree.into()));
+    let options = ComposerRenderOptions {
+        wrap_scrollback_status: true,
+        ..Default::default()
+    };
+    let area = Rect::new(0, 0, 36, composer.desired_height_with_options(36, options));
+    let (_, rows) = render_status(&composer, area, options);
+    assert_eq!(rows, ["one", "two", "three", "four", "five"]);
+}

@@ -465,6 +465,7 @@ impl ChatWidget {
                 options.surface_right_reserve =
                     right_reserve.saturating_sub(AMBIENT_PET_WRAP_GAP_COLUMNS);
             }
+            options.wrap_scrollback_status = !self.local_settings.transcript_mode.is_owned();
             options.separate_status_line = options.command_popup_placement
                 != crate::bottom_pane::CommandPopupPlacement::AboveComposer;
             if options.dot_reply_panel && self.dot_reply.is_some() {

@@ -86,7 +86,9 @@ pub(crate) struct ComposerRenderOptions<'a> {
     pub(crate) textarea_right_reserve: u16,
     /// Part of the text reserve that must also stay outside the painted surface.
     pub(crate) surface_right_reserve: u16,
-    /// Fullscreen scales the footer cap with the composer budget. Inline scrollback allows two rows.
+    /// Terminal scrollback can grow the status surface to fit its content.
+    pub(crate) wrap_scrollback_status: bool,
+    /// Fullscreen scales the footer cap with the composer budget.
     pub(crate) separate_status_line: bool,
     /// A centered dialog owns input while the composer is painted behind it.
     pub(crate) is_dialog_backdrop: bool,

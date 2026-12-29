@@ -317,6 +317,11 @@ impl ChatComposer {
             self.footer_hint_height(width, options),
             /*priority_hint_rows*/ if find_active { 2 } else { 1 },
         );
+        // Leave the draft and hints their own rows. Terminal history can scroll
+        // upwards, so a fixed two-row cap here would discard status items.
+        if options.wrap_scrollback_status && self.footer.status_line_enabled {
+            footer.cap = available;
+        }
         let wanted_status =
             self.status_surface_height(footer.status_bounds(width, available), options);
         let basic = (footer.reserved_hints + wanted_status.min(1)).min(2);

@@ -127,6 +127,29 @@ impl StatusLine {
         }
     }
 
+    /// The terminal has a physical height limit even when we ask for all rows.
+    /// Clip at the viewport edge without replacing the last grapheme by an ellipsis.
+    pub(crate) fn render_scrollback(&self, area: Rect, buf: &mut Buffer, focus: StatusLineFocus) {
+        if area.is_empty() {
+            return;
+        }
+        if let StatusContent::Native(native) = &self.0 {
+            let mut bounds = area.as_size();
+            bounds.height = bounds.height.max(2);
+            let wrapped = wrapped_rows(native, bounds);
+            let rows = wrapped
+                .as_deref()
+                .unwrap_or_else(|| std::slice::from_ref(native.content.as_ref()));
+            for (row, line) in area.rows().zip(rows) {
+                if line.width() <= usize::from(row.width) {
+                    render_status_row(line, row, buf, focus, /*more_rows*/ false);
+                }
+            }
+        } else {
+            self.render(area, buf, focus);
+        }
+    }
+
     /// Paint within the final content rectangle after the caller applies padding.
     pub(crate) fn render(&self, area: Rect, buf: &mut Buffer, focus: StatusLineFocus) {
         if area.is_empty() {

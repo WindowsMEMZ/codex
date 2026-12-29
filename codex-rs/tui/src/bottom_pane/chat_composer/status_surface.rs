@@ -104,7 +104,10 @@ impl ChatComposer {
         options: ComposerRenderOptions<'_>,
     ) -> u16 {
         let focus = options.status_line_focus();
-        if focus == StatusLineFocus::Focused && self.active_status_transition().is_some() {
+        if !options.wrap_scrollback_status
+            && focus == StatusLineFocus::Focused
+            && self.active_status_transition().is_some()
+        {
             bounds.height = bounds.height.min(1);
         }
         self.with_status_surface_content(focus, |status| {
@@ -168,7 +171,8 @@ impl ChatComposer {
         }
         let focus = options.status_line_focus();
         self.with_status_surface_content(focus, |status| {
-            if focus == StatusLineFocus::Focused
+            if !options.wrap_scrollback_status
+                && focus == StatusLineFocus::Focused
                 && let Some(transition) = self.active_status_transition()
             {
                 let target = status.and_then(StatusLine::as_native).cloned();
@@ -179,7 +183,11 @@ impl ChatComposer {
                     requester.schedule_frame_in(EFFORT_STATUS_LINE_FRAME_TICK);
                 }
             } else if let Some(status) = status {
-                status.render(area, buf, focus);
+                if options.wrap_scrollback_status {
+                    status.render_scrollback(area, buf, focus);
+                } else {
+                    status.render(area, buf, focus);
+                }
             }
         });
     }
