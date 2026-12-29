@@ -10,7 +10,8 @@ The fork uses the same release name for a **different commit**. Keep upstream ta
 | Request settings | `965eb9cc69`, `c25e261e50` | A running regular turn picks up accepted effort and speed changes at its next sampling step. Changing models stays deferred. Switching back picks up pending changes. |
 | Continue | `ad91688378`, `058cb09eae`, `34388cd825` | The embedded CLI can wake the last explicitly interrupted task after its input is recorded. The new sampling loop inherits history without replaying user input or dispatching old calls. |
 | Scrollback | `fd2805c58d`, `a5050d7bbe`, `7691169e27` | Local attachments, inspected/generated images and resolved Markdown image markers can produce bounded Kitty or Sixel rows or a truecolor thumbnail. Raw output stays text-only. |
-| iTerm2 scrollback | `035d893d7d`, `14fb16cead` | Send local preview pixels as one bounded inline PNG per history row. |
+| iTerm2 scrollback | `035d893d7d`, `14fb16cead`, `c152ec2d8b` | Send local preview pixels as one bounded inline PNG per history row. |
+| Fork updates | `b7f8076d94`, `52a6cbf96a` | Use the public Tap for installed Casks and manual fork Releases elsewhere. |
 | Local startup | `a5b49490ae` | Use the patched embedded server for ordinary local chat. Cloud, explicit remote endpoints and agents overview keep upstream routing. |
 | Packaging | `546feb40de`, `4cbe511fe6`, `564cc3f53c` | Align local workspace versions with the release manifest. Build only the CLI. Detach upstream signing and publishing from tag pushes. |
 
@@ -47,13 +48,60 @@ Use `/raw on` for text and `/raw off` to restore previews.
 The PTY checks inspect bytes, PNG geometry and replay. They cannot establish
 how a particular custom macOS emulator draws pixels or retains scrollback.
 
+## WindowsMEMZ CLI updates
+
+To move from either earlier fork build, run these commands once. Those builds
+still use the upstream updater.
+
+```sh
+brew update
+brew upgrade --cask WindowsMEMZ/tap/codex
+codex --version
+```
+
+Starting with `0.180.0-wmemz.2`, the installed CLI shows its revision in
+`--version`, the terminal title card and update notices. The Cargo workspace,
+app-server, model requests and daemon compatibility checks keep the upstream
+base version.
+
+* On a standard Apple Silicon installation under `/opt/homebrew`, Codex checks
+  the real executable path, the `codex` link and Homebrew receipt. The receipt
+  must match this version and `windowsmemz/tap`. A conflicting Caskroom
+  installation cannot start an upgrade.
+* The Tap check reads the public
+  [Cask](https://github.com/WindowsMEMZ/homebrew-tap/blob/main/Casks/codex.rb)
+  as bounded text. Only the exact `tui/src/fork_cask.template` layout with a
+  stable version and a ZIP SHA-256 is accepted. No Ruby is evaluated during
+  detection. Publishing a GitHub Release alone cannot advance this channel.
+* Confirmation and `codex update` both recheck the public Tap independently
+  of the cached notice. If the local Cask is older, `brew update` refreshes
+  Homebrew first. This may refresh other configured taps. The local Cask
+  must match before `brew upgrade --cask WindowsMEMZ/tap/codex` runs outside
+  the project. The result must match the receipt and executable path.
+* Manual installations use the public WindowsMEMZ/codex latest Release
+  with its stable tag and uploaded Apple Silicon ZIP. Only instructions
+  and links are offered. There is no official installer, npm or background
+  server fallback. Explicit daemon management and desktop app updates
+  remain separate.
+* Startup checks respect `check_for_update_on_startup`. The Tap and manual
+  caches live in `CODEX_HOME` as `windowsmemz-tap-version.json` and
+  `windowsmemz-release-version.json`. The old `version.json` is ignored.
+  Missing or expired entries refresh in the background for the next launch.
+  Notices require valid data less than 20 hours old. A dismissal applies
+  to that specific version's popup. Use `codex doctor` for a fresh diagnostic.
+* Compare stable numeric triples first, then numeric `-wmemz.N` revisions.
+  Plain stable is revision zero. No alpha, metadata suffix or downgrade is
+  accepted. If a check fails, verify the Tap and try again later.
+
 ## Update and verify
 
-The next upstream release starts from `previous=rust-v0.180.0-wmemz.1`
-on the fork. This hotfix descends directly from `6172a36141` and keeps the
-embedded CLI version at 0.180.0. Use the normal upstream tag for the next
-stable. Keep the old tag and published assets immutable.
-
+Start the next stable release with `previous=rust-v0.180.0-wmemz.2`.
+This update hotfix starts at the previous release
+`c152ec2d8b9dd22eb4dd962765f49c5de85575a0`. Keep tags and assets immutable.
+Use the original upstream tag for the next stable and set `VERSION` in
+`codex-rs/tui/src/fork_updates.rs` back to `env!("CARGO_PKG_VERSION")`.
+Only a separate hotfix for that stable base should add a new numeric suffix.
+The native workflow checks the CLI version against the pushed branch name.
 
 1. Read the latest stable Release from `openai/codex`. Skip prereleases. Confirm the release tag
    and compare the peeled SHA with the upstream release. Check for a conflicting tag or existing
@@ -78,7 +126,10 @@ stable. Keep the old tag and published assets immutable.
    cargo test --locked -p codex-core --test all step_settings_snapshots
    cargo build --locked -p codex-rmcp-client --bin test_stdio_server -p codex-code-mode-host --bin codex-code-mode-host
    cargo test --locked -p codex-core --test all step_settings -- --test-threads=2
-   cargo test --locked -p codex-tui --lib patched_
+   cargo test --locked -p codex-tui --lib -- patched_ update_versions:: update_prompt:: updates_cache::
+   cargo test --locked -p codex-cli --bin codex -- fork_upgrade daemon_update_tests updater_http_client_factory doctor::updates
+   cargo test --locked -p codex-cli --test update
+   python3 ../scripts/test-fork-update.py target/debug/codex "${tag#rust-v}"
    cargo test --locked -p codex-tui --lib terminal_capabilities::images
    target/debug/codex --version
    for term in foot xterm-kitty xterm; do
@@ -110,3 +161,16 @@ stable. Keep the old tag and published assets immutable.
    Recheck the public downloads before updating `WindowsMEMZ/homebrew-tap`.
    Use the ZIP hash for `Casks/codex.rb` and check the Apple Silicon installation
    and upgrade run. Never move a tag or replace a release asset.
+
+
+5. Keep `Casks/codex.rb` identical to `fork_cask.template` with only
+   `@VERSION@` and `@SHA256@` replaced. Plan compatibility before changing
+   this format. In the same Tap commit, pin the previous Tap commit,
+   previous and new versions, both binary digests, and the new source SHA
+   and SHA-256 for both CLI test scripts. Verify the actual upgrade from
+   the previous release, all five image PTYs, live Tap refresh, no-update
+   and disabled cases, a synthetic future-version popup with Enter, and
+   explicit `codex update`. On the current build both updater entry points
+   should invoke the real qualified Homebrew command as a no-op. Keep all
+   checks unconditional on the Apple Silicon runner. Never run the
+   `--tap` smoke test against a personal Mac.
