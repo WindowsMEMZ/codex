@@ -75,3 +75,13 @@ For `0.180.0-wmemz.3` the signing commit is
 [52512461309](https://github.com/WindowsMEMZ/codex/actions/runs/52512461309),
 artifact `18140123247`. Use the signed CLI source branch as the next patch
 baseline. Do not merge either helper into the product.
+
+The original arm64 regression job could not acquire a runner. The GitHub
+job retry skipped regression, so it provides no test evidence. The separate
+[arm64 checks](https://github.com/WindowsMEMZ/codex/actions/runs/52515505783/attempts/2)
+on the same signed artifact succeeded with no signing environment. For this
+handoff alone, include `regression_attempt` 2 and `regression_job` 162480126379.
+The verifier checks both workflow commits, the exact staging jobs, previous
+unassigned jobs with no steps, the independent job with successful verification
+and CLI steps, and the published artifact hashes. Future runs use the ordinary
+three successful jobs by default.

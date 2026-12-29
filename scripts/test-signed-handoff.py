@@ -79,6 +79,49 @@ class Handoff(unittest.TestCase):
             with patch.dict(step, name=step["name"].replace(p[key], "other")), self.assertRaises(ValueError):
                 handoff.validate(p, self.get)
 
+    def test_separate_clean_host(self):
+        p = self.pins
+        p.update(run=52512461309, artifact=18140123247, regression_attempt=1, regression_job=7,
+                 signer="e1954d907750d1f5fa2623a158ba5d9026376f2e", version="0.180.0-wmemz.3",
+                 candidate="1d7582504c5f81af3614dc2552235045be88866a",
+                 zip="781f903819f271baffe45b2dabc05b3e4136fb503f3139ddafbcedbb8e41bfe9")
+        self.request.update(head=p["candidate"], version=p["version"], team="environment",
+                            leaf_sha256="environment")
+        self.run_info.update(id=p["run"], head_sha=p["signer"], conclusion="failure")
+        for j, job_id in zip(self.jobs, [162461371025, 162461483089, 162463020625]):
+            j.update(id=job_id, run_id=p["run"], head_sha=p["signer"])
+        old = self.jobs[-1]
+        old.update(conclusion="cancelled", steps=[], runner_name="")
+        self.artifact.update(id=p["artifact"], name="signed-arm64-" + p["candidate"],
+                             digest="sha256:" + p["zip"])
+        self.artifact["workflow_run"].update(id=p["run"], head_sha=p["signer"])
+        clean = dict(self.run_info, id=52515505783, workflow_id=472905766,
+                     path=".github/workflows/verify-staged-arm64.yml", conclusion="success",
+                     head_sha="08c03f0c97a5117279ec30761f0786f160c62f1e")
+        names = [f"Verify Developer ID {p['team']} leaf {p['leaf_sha256']} binary {p['binary']}",
+                 "Exercise the signed CLI without signing credentials"]
+        job = dict(old, id=7, run_id=clean["id"], head_sha=clean["head_sha"], runner_name="mac",
+                   steps=[dict(name=n, conclusion="success") for n in names], conclusion="success")
+        self.responses.update({
+            "actions/runs/52512461309/attempts/1": self.run_info,
+            "actions/runs/52512461309/attempts/1/jobs": dict(total_count=3, jobs=self.jobs),
+            "actions/runs/52515505783/attempts/1": clean,
+            "actions/runs/52515505783/attempts/1/jobs": dict(total_count=1, jobs=[job]),
+            "git/ref/heads/patched/rust-v" + p["version"]: dict(object=dict(sha=p["candidate"])),
+            "actions/artifacts/18140123247": self.artifact,
+        })
+        self.assertEqual(handoff.validate(p, self.get), self.artifact)
+        for record, key, value in [
+            (self.jobs[1], "conclusion", "failure"), (old, "runner_name", "mac"),
+            (old, "steps", [dict(conclusion="failure")]), (old, "conclusion", "skipped"),
+            (clean, "head_sha", p["signer"]), (clean, "conclusion", "failure"),
+            (job, "conclusion", "skipped"), (job, "steps", []),
+            (job["steps"][1], "conclusion", "skipped"), (job["steps"][0], "name", "wrong"),
+            (job["steps"][1], "name", "wrong"), (p, "regression_job", 8),
+        ]:
+            with self.subTest(key=key), patch.dict(record, {key: value}), self.assertRaises(ValueError):
+                handoff.validate(p, self.get)
+
     def test_local_zip(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "test.zip"

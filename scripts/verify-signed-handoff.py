@@ -26,6 +26,52 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
+def verify_separate_regression(pins, get, original):
+    """One staged artifact whose first arm64 job never acquired a runner."""
+    check(pins["run"] == 52512461309 and pins["artifact"] == 18140123247
+          and pins["signer"] == "e1954d907750d1f5fa2623a158ba5d9026376f2e"
+          and pins["candidate"] == "1d7582504c5f81af3614dc2552235045be88866a"
+          and pins["zip"] == "781f903819f271baffe45b2dabc05b3e4136fb503f3139ddafbcedbb8e41bfe9"
+          and pins["version"] == "0.180.0-wmemz.3", "staging pins")
+    check({j["name"]: j["id"] for j in original} == {
+        "inspect": 162461371025, "sign": 162461483089, "regression": 162463020625},
+        "original jobs")
+    missing, = [j for j in original if j["name"] == "regression"]
+    check(missing["conclusion"] == "cancelled" and not missing["runner_name"]
+          and not missing["steps"], "original regression must have had no runner")
+    revision = "08c03f0c97a5117279ec30761f0786f160c62f1e"
+    attempt = pins["regression_attempt"]
+    check(type(attempt) is int and 1 <= attempt <= 7, "regression attempt")
+    for n in range(1, attempt + 1):
+        path = f"actions/runs/52515505783/attempts/{n}"
+        run = get(path)
+        check(run["id"] == 52515505783 and run["run_attempt"] == n
+              and run["workflow_id"] == 472905766 and run["event"] == "push"
+              and run["path"] == ".github/workflows/verify-staged-arm64.yml"
+              and run["head_sha"] == revision and run["head_branch"] == SIGNING
+              and run["actor"]["id"] == run["triggering_actor"]["id"] == 45706356
+              and run["status"] == "completed", "clean host provenance")
+        for field in ("repository", "head_repository"):
+            check(run[field]["full_name"] == REPO and run[field]["id"] == REPO_ID,
+                  "clean host repo")
+        jobs = get(path + "/jobs")
+        check(jobs["total_count"] == len(jobs["jobs"]) == 1, "one clean job")
+        job, = jobs["jobs"]
+        check(job["run_attempt"] == n and job["head_sha"] == revision
+              and job["name"] == "regression" and job["run_id"] == run["id"],
+              "clean job source")
+        if n < attempt:
+            check(run["conclusion"] == "failure" and job["conclusion"] == "cancelled"
+                  and not job["steps"] and not job["runner_name"], "earlier runner")
+            continue
+        check(run["conclusion"] == job["conclusion"] == "success"
+              and job["id"] == pins["regression_job"] and job["runner_name"]
+              and all(s["conclusion"] == "success" for s in job["steps"])
+              and any(s["name"] == "Exercise the signed CLI without signing credentials"
+                      for s in job["steps"]), "actual CLI regression")
+        return job
+
+
 def validate(pins, get):
     # The tag points to the CLI source, not the signing workflow's head commit.
     for key, length in (("candidate", 40), ("signer", 40), ("zip", 64), ("binary", 64)):
@@ -41,22 +87,31 @@ def validate(pins, get):
           "legacy release")
     run_id = pins["run"]
     attempt = f"actions/runs/{run_id}/attempts/1"
+    separate = run_id == 52512461309
     run = get(attempt)
     check(run["id"] == run_id and run["run_attempt"] == 1 and run["workflow_id"] == 472734900
           and run["actor"]["id"] == run["triggering_actor"]["id"] == 45706356
           and run["head_branch"] == SIGNING and run["head_sha"] == pins["signer"]
           and run["path"] == ".github/workflows/developer-id-signing.yml"
           and run["event"] == "push" and run["status"] == "completed"
-          and run["conclusion"] == "success", "signing workflow")
+          and run["conclusion"] == ("failure" if separate else "success"), "signing workflow")
     for field in ("repository", "head_repository"):
         check(run[field]["full_name"] == REPO and run[field]["id"] == REPO_ID, "signing repo")
     jobs = get(attempt + "/jobs")
     check(jobs["total_count"] == len(jobs["jobs"]) == 3
           and {j["name"] for j in jobs["jobs"]} == {"inspect", "sign", "regression"}
-          and all(j["conclusion"] == "success" for j in jobs["jobs"]), "skipped or failed job")
+          and all(j["run_id"] == run_id and j["run_attempt"] == 1
+                  and j["head_sha"] == pins["signer"] for j in jobs["jobs"]), "signer jobs")
+    verified = jobs["jobs"]
+    if separate:
+        regression = verify_separate_regression(pins, get, verified)
+        verified = [j for j in verified if j["name"] != "regression"]
+    else:
+        regression, = [j for j in verified if j["name"] == "regression"]
+    check(all(j["conclusion"] == "success" for j in verified), "skipped or failed job")
     check(all(j["run_id"] == run_id and j["run_attempt"] == 1 and j["head_sha"] == pins["signer"]
               and j["steps"] and all(s["conclusion"] == "success" for s in j["steps"])
-              for j in jobs["jobs"]), "job steps")
+              for j in verified), "job steps")
     body = get("contents/.github/signing/request.json?ref=" + pins["signer"])
     request = json.loads(base64.b64decode(body["content"]))
     check(request["mode"] == "sign" and request["head"] == pins["candidate"]
@@ -65,9 +120,8 @@ def validate(pins, get):
           and request["version"] == pins["version"], "signing request")
     # GitHub expands this clean-host step title from the isolated signer's
     # public outputs. Require the exact identity, leaf and binary it verified.
-    if request["team"] == "environment":
+    if separate or request["team"] == "environment":
         expected = f"Verify Developer ID {pins['team']} leaf {pins['leaf_sha256']} binary {pins['binary']}"
-        regression, = [j for j in jobs["jobs"] if j["name"] == "regression"]
         check(any(step["name"] == expected for step in regression["steps"]), "verified public identity")
     check(request["binary_sha256"] != pins["binary"] and request["zip_sha256"] != pins["zip"]
           and request["artifact"] != pins["artifact"], "unsigned pins")
