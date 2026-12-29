@@ -10,7 +10,7 @@ use codex_http_client::HttpClientFactory;
 use codex_http_client::RouteAwareClientPool;
 use serde::Deserialize;
 
-pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-wmemz.2");
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-wmemz.3");
 pub const RELEASES: &str = "https://github.com/WindowsMEMZ/codex/releases";
 pub const INSTALL: &str = "https://github.com/WindowsMEMZ/homebrew-tap#readme";
 const CASK_URL: &str =

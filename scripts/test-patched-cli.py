@@ -23,8 +23,8 @@ import threading
 import time
 
 
-def check(binary, root, term, preview=None):
-    work = root / "work"
+def check(binary, root, term, preview=None, status=False):
+    work = root / ("project-" + "longpath" * 9 + "-endmarker" if status else "work")
     work.mkdir()
     home = root / "codex-home"
     home.mkdir(mode=0o700)
@@ -73,7 +73,17 @@ def check(binary, root, term, preview=None):
                 emit({"type": "response.created", "response": response})
                 if not gates[n].wait(90):
                     return
-                if preview and n == 0:
+                if status:
+                    message = {"type": "message", "id": f"msg-{n}", "role": "assistant",
+                               "content": [{"type": "output_text", "text": ""}]}
+                    emit({"type": "response.output_item.added", "item": message})
+                    for _ in range(42):
+                        text = " hello 世界"
+                        emit({"type": "response.output_text.delta", "delta": text})
+                        message["content"][0]["text"] += text
+                        time.sleep(0.12)
+                    emit({"type": "response.output_item.done", "item": message})
+                if (preview or status) and n == 0:
                     item = {"type": "function_call", "call_id": "only-image",
                             "name": "view_image", "arguments": json.dumps({"path": str(image)})}
                 elif preview or n == 6:
@@ -91,6 +101,7 @@ def check(binary, root, term, preview=None):
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider)
     url = f"http://127.0.0.1:{server.server_port}"
+    items = 'tui.status_line = ["model-with-reasoning", "current-dir", "context-used", "codex-version", "output-speed"]'
     (home / "config.toml").write_text(f"""
 cli_auth_credentials_store = "file"
 analytics.enabled = false
@@ -103,6 +114,7 @@ model_reasoning_effort = "low"
 web_search = "disabled"
 sandbox_mode = "workspace-write"
 tui.disable_paste_burst = true
+{items if status else ""}
 chatgpt_base_url = "{url}/backend-api"
 otel.metrics_exporter = "none"
 [model_providers.local]
@@ -119,6 +131,8 @@ trust_level = "trusted"
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 42, 125, 1000, 672))
         env = {k: os.environ[k] for k in ("PATH", "LANG", "USER", "SHELL") if k in os.environ}
         env.update(HOME=str(root), CODEX_HOME=str(home), CODEX_SQLITE_HOME=str(home), TERM=term)
+        if status:
+            os.execve(binary, [str(binary), "--no-alt-screen", prompt], env)
         if preview:
             env.update(TERM="xterm-256color", TERM_PROGRAM="Apple_Terminal")
             if preview == "iterm":
@@ -165,6 +179,34 @@ trust_level = "trusted"
 
     try:
         wait(0, "low", None)
+        if status:
+            def resize(width):
+                screen.clear()
+                fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 42, width, 0, 0))
+                pump(0.8)
+                return re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", screen).decode(errors="replace")
+
+            narrow = resize(40)
+            assert "endmarker" in narrow and "Context" in narrow and "tok/s" not in narrow, narrow[-1800:]
+            wide = resize(190)
+            assert work.name in wide and "tok/s" not in wide, wide[-1400:]
+            gates[0].set()
+            pump(3.2)
+            assert b"tok/s" in screen and "≈".encode() in screen, screen[-1200:]
+            wait(1, "low", None)
+            assert any(item.get("call_id") == "only-image" and
+                       item["type"] == "function_call_output" for item in requests[1]["input"])
+            paused = resize(96)
+            assert "tok/s" not in paused and "Context" in paused, paused[-1200:]
+            gates[1].set()
+            pump(2)
+            assert b"tok/s" in screen, screen[-1200:]
+            os.write(fd, b"\x1b")
+            pump(0.8)
+            idle = resize(104)
+            assert "tok/s" not in idle and "Context" in idle, idle[-1200:]
+            print("PASS statusline resize, streaming, tool boundary, resampling and Esc")
+            return
         if preview:
             assert b"\x1b]1337;File=" not in screen
             gates[0].set()
@@ -258,6 +300,7 @@ if __name__ == "__main__":
     parser.add_argument("--term", choices=["foot", "xterm-kitty", "xterm"], default="foot")
     parser.add_argument("--preview", choices=["iterm", "custom", "custom-ansi", "apple", "ansi"],
                         help="test a single view_image call without attachments or Markdown")
+    parser.add_argument("--status", action="store_true", help="exercise the wrapped footer and live output speed")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        check(args.binary.resolve(strict=True), Path(directory).resolve(), args.term, args.preview)
+        check(args.binary.resolve(strict=True), Path(directory).resolve(), args.term, args.preview, args.status)

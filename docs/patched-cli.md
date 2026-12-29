@@ -93,11 +93,37 @@ base version.
   Plain stable is revision zero. No alpha, metadata suffix or downgrade is
   accepted. If a check fails, verify the Tap and try again later.
 
+## Scrollback status and output speed
+
+Starting with `0.180.0-wmemz.3`, the inline composer asks for as many
+status rows as the content needs. Resize to reflow long paths. The draft,
+interactive hints and physical terminal height still bound the visible rows.
+Custom status providers retain their layouts and explicit line breaks.
+
+In `/statusline`, select `output-speed`, or append it to the existing
+`status_line` list in the `[tui]` section of `~/.codex/config.toml`.
+
+```toml
+[tui]
+status_line = ["model-with-reasoning", "current-dir", "context-used", "output-speed"]
+```
+
+The built-in footer can show `≈42.3 tok/s` during live assistant text and
+plan streaming. External providers own their own output. The app server
+sends text deltas without live token counts. A local o200k_base tokenizer
+estimates visible tokens over the last three seconds, bounded by 512 chunks
+and 8 KiB. It excludes the initial wait, first chunk, tools and hidden
+reasoning. Chunk boundaries, network buffering and model tokenizers can
+affect the estimate. This value cannot be used for billing. A sample needs
+at least 200 ms between arrivals. Very short responses and oversized
+chunks may show no value. The rate resets at item boundaries, on interruption
+and after 1.5 seconds without output. No text goes to a tokenizer service.
+
 ## Update and verify
 
-Start the next stable release with `previous=rust-v0.180.0-wmemz.2`.
-This update hotfix starts at the previous release
-`c152ec2d8b9dd22eb4dd962765f49c5de85575a0`. Keep tags and assets immutable.
+Start the next stable release with `previous=rust-v0.180.0-wmemz.3`.
+This status and signing hotfix starts at the previous release
+`c25132782d02784d652881eca40b8d4079e58b57`. Keep tags and assets immutable.
 Use the original upstream tag for the next stable and set `VERSION` in
 `codex-rs/tui/src/fork_updates.rs` back to `env!("CARGO_PKG_VERSION")`.
 Only a separate hotfix for that stable base should add a new numeric suffix.
@@ -138,6 +164,7 @@ The native workflow checks the CLI version against the pushed branch name.
    for display in iterm custom custom-ansi apple ansi; do
      python3 ../scripts/test-patched-cli.py target/debug/codex --preview "$display" || exit 1
    done
+   python3 ../scripts/test-patched-cli.py target/debug/codex --status
    target/debug/codex --no-alt-screen
    ```
 
@@ -153,10 +180,14 @@ The native workflow checks the CLI version against the pushed branch name.
 3. Push only `HEAD:refs/heads/patched/$tag` to the fork. Verify the native arm64
    build for the exact SHA. Download its original Actions artifact ZIP, verify
    its digest, executable bit, Mach-O architecture, and enclosed binary SHA-256.
-   There is no Developer ID notarization.
+   Keep signing material out of native compilation. Follow the
+   [isolated signing procedure](https://github.com/WindowsMEMZ/codex/blob/release-helper/signing/docs/developer-id-signing.md)
+   on `release-helper/signing`. Require successful Developer ID signature checks
+   and a separate clean macOS regression job. Record the signed ZIP and executable
+   digests. Never substitute the original ad hoc artifact. Notarization is separate.
 4. Recheck the fork for tag and release conflicts, including drafts. Create a missing
-   tag at the tested SHA, verify its peeled commit and create an unofficial draft.
-   Use the pinned workflow on `release-helper/arm64` to publish the unchanged
+   tag at the tested CLI source SHA, verify its peeled commit and create an unofficial draft.
+   Use the pinned workflow on `release-helper/arm64` to publish the unchanged signed
    `codex-aarch64-apple-darwin.zip` and its `.zip.sha256` after verification.
    Recheck the public downloads before updating `WindowsMEMZ/homebrew-tap`.
    Use the ZIP hash for `Casks/codex.rb` and check the Apple Silicon installation
@@ -168,7 +199,7 @@ The native workflow checks the CLI version against the pushed branch name.
    this format. In the same Tap commit, pin the previous Tap commit,
    previous and new versions, both binary digests, and the new source SHA
    and SHA-256 for both CLI test scripts. Verify the actual upgrade from
-   the previous release, all five image PTYs, live Tap refresh, no-update
+   the previous release, signed executable identity, status streaming, all five image PTYs, live Tap refresh, no-update
    and disabled cases, a synthetic future-version popup with Enter, and
    explicit `codex update`. On the current build both updater entry points
    should invoke the real qualified Homebrew command as a no-op. Keep all
