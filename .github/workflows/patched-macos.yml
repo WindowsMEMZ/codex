@@ -43,7 +43,8 @@ jobs:
           cp target/aarch64-apple-darwin/release/codex "$bin"
           test "$(lipo -archs "$bin")" = arm64
           codesign --verify --verbose "$bin"
-          ./"$bin" --version | grep -F "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          test "$(./"$bin" --version)" = "codex-cli ${GITHUB_REF_NAME#patched/rust-v}"
+          python3 ../scripts/test-fork-update.py "./$bin" "${GITHUB_REF_NAME#patched/rust-v}"
           ./"$bin" --help > /dev/null
           shasum -a 256 "$bin" > "$bin.sha256"
           shasum -a 256 -c "$bin.sha256"
