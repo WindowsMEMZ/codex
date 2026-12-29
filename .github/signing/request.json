@@ -1,0 +1,13 @@
+{
+  "mode": "audit",
+  "version": "0.180.0-wmemz.2",
+  "head": "c25132782d02784d652881eca40b8d4079e58b57",
+  "run": 52462300678,
+  "attempt": 4,
+  "job": 162314578420,
+  "artifact": 18126363306,
+  "zip_sha256": "6ac322b1352341fffe5c8b91e6fe3c1ca042cb5d5cadfa1ec6093c48b8c4d079",
+  "binary_sha256": "362a84f5a29299e7dd2902adb9dcdf2652489a248e39fcfa5d7a13eb47f9dd56",
+  "team": null,
+  "leaf_sha256": null
+}

@@ -1,0 +1,138 @@
+name: Verify and sign WindowsMEMZ Apple Silicon CLI
+on:
+  push:
+    branches: [release-helper/signing]
+    paths:
+      - .github/workflows/developer-id-signing.yml
+      - .github/signing/**
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: windowsmemz-developer-id
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.repository == 'WindowsMEMZ/codex' && github.repository_id == '1513835207' &&
+      github.event_name == 'push' && !github.event.deleted && !github.event.forced &&
+      github.ref == 'refs/heads/release-helper/signing' &&
+      github.workflow_ref == 'WindowsMEMZ/codex/.github/workflows/developer-id-signing.yml@refs/heads/release-helper/signing' &&
+      github.workflow_sha == github.sha
+    runs-on: macos-latest
+    timeout-minutes: 15
+    outputs:
+      mode: ${{ steps.inspect.outputs.mode }}
+      head: ${{ steps.inspect.outputs.head }}
+      version: ${{ steps.inspect.outputs.version }}
+    steps:
+      # Only these reviewed helper files, at this workflow commit. Never check out a candidate.
+      - &bootstrap
+        name: Read pinned guard and request from the signing ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(uname -m)" = arm64
+          for file in guard.py request.json; do
+            gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
+          done
+          echo "2729e4ad1e34cdd92f966dd8274681d18908b1ba49b9ae417086081d97443708  guard.py" | shasum -a 256 -c -
+      - name: Exercise acceptance, rejection and temporary keychain cleanup without credentials
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/WindowsMEMZ/codex/contents/.github/signing/test_guard.py?ref=$GITHUB_SHA" > test_guard.py
+          echo "0d6953ef931820047274a99c10d6e2015d754cf01d71a7c6758201b8dc40f4a9  test_guard.py" | shasum -a 256 -c -
+          unset GH_TOKEN
+          python3 -I -B test_guard.py
+      - name: Check exact successful build, branch, version guard, ZIP, Mach-O and ad hoc signature
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B guard.py prepare
+
+  sign:
+    # Production is deliberately locked. Remove the literal false only after owner approval,
+    # branch protection and Environment deployment restrictions have been independently checked.
+    if: >-
+      false && needs.inspect.result == 'success' && needs.inspect.outputs.mode == 'sign' &&
+      github.ref_protected && github.ref == 'refs/heads/release-helper/signing' &&
+      github.event_name == 'push' && github.repository == 'WindowsMEMZ/codex' &&
+      github.workflow_sha == github.sha && github.run_attempt == 1
+    needs: inspect
+    environment: developer-id-signing
+    runs-on: macos-latest
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.stage.outputs.artifact-id }}
+      zip: ${{ steps.stage.outputs.artifact-digest }}
+      binary: ${{ steps.verify.outputs.binary }}
+    steps:
+      - *bootstrap
+      - name: Independently revalidate the exact candidate on the isolated runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B guard.py prepare
+      - name: Sign using a disposable private keychain
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: python3 -I -B guard.py sign
+      - name: Verify after keychain deletion and calculate the signed executable digest
+        id: verify
+        run: python3 -I -B guard.py verify
+      - name: Stage only the signed executable and its checksum
+        id: stage
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: signed-arm64-${{ needs.inspect.outputs.head }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            payload/codex-aarch64-apple-darwin
+            payload/codex-aarch64-apple-darwin.sha256
+
+  regression:
+    needs: [inspect, sign]
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - *bootstrap
+      - name: Verify the exact signed artifact and the Developer ID requirement on a clean runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_ID: ${{ needs.sign.outputs.artifact }}
+          SIGNED_ZIP: ${{ needs.sign.outputs.zip }}
+          SIGNED_BINARY: ${{ needs.sign.outputs.binary }}
+        run: python3 -I -B guard.py regression
+      - name: Exercise the signed CLI without signing credentials
+        shell: bash
+        env:
+          VERSION: ${{ needs.inspect.outputs.version }}
+        run: |
+          set -euo pipefail
+          cli="$PWD/payload/codex-aarch64-apple-darwin"
+          test "$("$cli" --version)" = "codex-cli $VERSION"
+          "$cli" --help >/dev/null
+          for file in test-patched-cli.py test-fork-update.py; do
+            curl -qfsS --retry 3 -o "$file" "https://raw.githubusercontent.com/WindowsMEMZ/codex/$GITHUB_SHA/scripts/$file"
+          done
+          echo "cd1a10bbca9873252c104f10528e2f7993aa73354a108e59842e79293243e6f6  test-patched-cli.py" | shasum -a 256 -c -
+          echo "fefb541dd5db96eb07b5eaceed8821e5d6d5eed2e13675f4d5e49bbea257b386  test-fork-update.py" | shasum -a 256 -c -
+          python3 -I -B test-fork-update.py "$cli" "$VERSION"
+          for mode in custom iterm apple custom-ansi ansi; do
+            python3 -I -B test-patched-cli.py "$cli" --preview "$mode"
+          done
+          for term in foot xterm-kitty xterm; do
+            python3 -I -B test-patched-cli.py "$cli" --term "$term"
+          done
