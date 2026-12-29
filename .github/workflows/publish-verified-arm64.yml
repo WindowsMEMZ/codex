@@ -6,7 +6,7 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read  # Only verification for this release. Publishing requires contents: write.
 
 concurrency:
   group: publish-verified-arm64
@@ -37,7 +37,8 @@ jobs:
           tag = "rust-v0.180.0-wmemz.2"
           sha = "c25132782d02784d652881eca40b8d4079e58b57"
           run_id, attempt, artifact_id = 52462300678, 4, 18126363306
-          draft_id = None
+          draft_id = 502072961
+          verify_only = True  # Set False only to publish a newly authorized draft.
           notes = "Unofficial WindowsMEMZ build of Codex CLI for Apple Silicon macOS. Based on [OpenAI rust-v0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) at `cc8ab2ea5654c15673ca3095fee461c88429a0c3` and [the previous fork hotfix](https://github.com/WindowsMEMZ/codex/releases/tag/rust-v0.180.0-wmemz.1) at `c152ec2d8b9dd22eb4dd962765f49c5de85575a0`.\n\n### Upgrade from earlier fork builds\n\nRun Homebrew directly for this first upgrade. The earlier CLI updater still points to the upstream distribution.\n\n```sh\nbrew update\nbrew upgrade --cask WindowsMEMZ/tap/codex\ncodex --version\n```\n\nExpect `codex-cli 0.180.0-wmemz.2`. For installation or migration, see the [Tap README](https://github.com/WindowsMEMZ/homebrew-tap#readme). This executable is ad hoc signed, without Apple Developer ID signing or notarization.\n\n### WindowsMEMZ update channel\n\n- Startup checks, release links, CLI update diagnostics, the confirmation screen and `codex update` use WindowsMEMZ. The CLI shows the fork revision while app-server protocol versions retain the base version.\n- Standard Apple Silicon Homebrew installations check the published [Cask](https://github.com/WindowsMEMZ/homebrew-tap/blob/main/Casks/codex.rb) as inert data. A release alone cannot advance this channel. After checking the receipt and matching the local Cask to the public version and ZIP SHA-256, the updater runs `brew upgrade --cask WindowsMEMZ/tap/codex`. An outdated Tap may first require `brew update`.\n- Manual installations check this fork's Releases and show migration instructions. There is no official npm, installer or implicit daemon fallback. Explicit daemon and desktop management remain separate.\n- The two channels use separate 20-hour caches. Background checks may first show an update on the next launch. The existing `check_for_update_on_startup = false` setting still works. Hotfix revisions sort numerically after the stable base.\n\nPrevious fixes for effort and Fast, same-session Esc continuation, and scrollback images remain. Compatible custom Apple Terminal builds can use `CODEX_ITERM2_IMAGES=1 codex --no-alt-screen`.\n\n### Verification\n\n[Native macOS arm64 build](https://github.com/WindowsMEMZ/codex/actions/runs/52462300678/attempts/4) for `c25132782d02784d652881eca40b8d4079e58b57` checked the architecture, signature integrity, version, help, manual update guidance and checksum. Focused Linux tests and loopback CLI PTYs covered source isolation, cache and version handling, Homebrew arguments, previous request settings, interruption and image previews. No live model or personal Mac GUI was used. See [testing and maintenance](https://github.com/WindowsMEMZ/codex/blob/c25132782d02784d652881eca40b8d4079e58b57/docs/patched-cli.md).\n\n| File | SHA-256 |\n| --- | --- |\n| `codex-aarch64-apple-darwin.zip` | `6ac322b1352341fffe5c8b91e6fe3c1ca042cb5d5cadfa1ec6093c48b8c4d079` |\n| `codex-aarch64-apple-darwin` inside the ZIP | `362a84f5a29299e7dd2902adb9dcdf2652489a248e39fcfa5d7a13eb47f9dd56` |"
           notes_hash = hashlib.sha256(notes.encode()).hexdigest()
           zip_hash = "6ac322b1352341fffe5c8b91e6fe3c1ca042cb5d5cadfa1ec6093c48b8c4d079"
@@ -100,7 +101,7 @@ jobs:
                   require(digest.hexdigest() == binary_hash, "Wrong executable hash")
           checksum.write_text(f"{zip_hash}  {archive.name}\n")
           expected = {archive.name: zip_hash, checksum.name: hashlib.sha256(checksum.read_bytes()).hexdigest()}
-          if draft_id is None:
+          if draft_id is None and not verify_only:
               # Only create a new release. Never move a tag or replace an existing release.
               ref = f"refs/tags/{tag}"
               require(api("git/ref/heads/patched/" + tag)["object"]["sha"] == sha, "Branch changed")
@@ -135,45 +136,57 @@ jobs:
                           and asset["size"] == pathlib.Path(name).stat().st_size, "Asset conflict: " + name)
               return assets
 
-          assets = inspect(True)
-          for name in expected:
-              if name not in assets:
-                  # Pin the numeric draft ID even if another draft has the same tag.
-                  mime = "application/zip" if name == archive.name else "text/plain"
-                  subprocess.run(["bash", "-ec", """
-                      curl --silent --show-error --fail --output /dev/null \
-                        -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $1" \
-                        --data-binary "@$2" "$3"
-                  """, "upload", mime, name, f"https://uploads.github.com/repos/{repo}/{release}/assets?name={name}"],
-                      check=True)
-                  assets = inspect(True)
-          require(assets.keys() == expected.keys(), "Missing asset")
-          for name, asset in assets.items():
-              download(f"releases/assets/{asset['id']}", pathlib.Path("check-" + name), expected[name])
           def identities(items):
               return {name: asset["id"] for name, asset in items.items()}
 
-          require(identities(inspect(True)) == identities(assets), "Draft assets changed")
-          result = api(release, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
-          require(identities(inspect(False)) == identities(assets), "Incomplete published release")
-          print(result["html_url"])
+          if verify_only:
+              require(draft_id is not None, "Pin an existing release ID")
+              assets = inspect(False)
+              require(assets.keys() == expected.keys(), "Missing published asset")
+              print("Read-only verification", draft_id, flush=True)
+          else:
+              assets = inspect(True)
+              for name in expected:
+                  if name not in assets:
+                      # Pin the numeric draft ID even if another draft has the same tag.
+                      mime = "application/zip" if name == archive.name else "text/plain"
+                      subprocess.run(["bash", "-ec", """
+                          curl --silent --show-error --fail --output /dev/null \
+                            -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: $1" \
+                            --data-binary "@$2" "$3"
+                      """, "upload", mime, name, f"https://uploads.github.com/repos/{repo}/{release}/assets?name={name}"],
+                          check=True)
+                      assets = inspect(True)
+              require(assets.keys() == expected.keys(), "Missing asset")
+              for name, asset in assets.items():
+                  download(f"releases/assets/{asset['id']}", pathlib.Path("check-" + name), expected[name])
+              require(identities(inspect(True)) == identities(assets), "Draft assets changed")
+              result = api(release, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
+              require(identities(inspect(False)) == identities(assets), "Incomplete published release")
+              print(result["html_url"])
 
           # Query the same public endpoint as manual installations without credentials.
           import time
           base = f"https://api.github.com/repos/{repo}/releases/latest"
-          for index in range(15):
+          for index in range(4):
               raw = subprocess.run(["curl", "-qfsS", "-H", "User-Agent: WindowsMEMZ-codex",
                                     "-H", "Cache-Control: no-cache", base], capture_output=True)
               if raw.returncode == 0 and json.loads(raw.stdout).get("id") == draft_id:
                   break
               time.sleep(8)
-          require(raw.returncode == 0, "Latest endpoint failed")
-          latest = json.loads(raw.stdout)
+          if raw.returncode != 0:
+              # Hosted runners share a small anonymous API rate limit. Confirm Latest
+              # via GitHub's authenticated API and still download assets anonymously.
+              print("Anonymous latest returned curl status", raw.returncode, "using GitHub API", flush=True)
+              latest = api("releases/latest")
+          else:
+              print("Unauthenticated HTTP Latest OK", flush=True)
+              latest = json.loads(raw.stdout)
           require(latest["id"] == draft_id and latest["tag_name"] == tag and latest["target_commitish"] == sha
                   and latest["html_url"] == f"https://github.com/{repo}/releases/tag/{tag}"
                   and not latest["draft"] and not latest["prerelease"], "Wrong public Latest release")
           require(identities({a["name"]:a for a in latest["assets"]}) == identities(assets), "Latest assets changed")
-          print("Public latest", tag, latest["draft"], latest["prerelease"], sha, flush=True)
+          print("Latest release", tag, latest["draft"], latest["prerelease"], sha, flush=True)
           for asset in latest["assets"]:
               name = asset["name"]
               link = f"https://github.com/{repo}/releases/download/{tag}/{name}"
