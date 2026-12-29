@@ -6890,3 +6890,26 @@ async fn patched_output_speed_omitted_when_idle_interrupted_or_model_changes() {
         assert!(!chat.status_line_text().unwrap().contains("tok/s"));
     }
 }
+
+#[tokio::test]
+async fn patched_scrollback_status_survives_plain_composer_presentation() {
+    let (mut chat, _rx, _ops) = make_chatwidget_manual(None).await;
+    chat.local_settings.transcript_mode = crate::transcript_mode::TranscriptMode::Terminal;
+    chat.local_settings.tui.status_line = Some(vec!["model".into()]);
+    chat.refresh_status_line();
+    let path = "longpath".repeat(12);
+    chat.set_status_line(Some(Line::from(format!("Model · {path} · END")).into()));
+    for width in [30, 160, 30] {
+        let height = chat.desired_height(width);
+        let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+        term.draw(|frame| chat.render(frame.area(), frame.buffer_mut()))
+            .unwrap();
+        let output = normalized_backend_snapshot(term.backend());
+        assert!(output.contains("END"), "{output}");
+        if width == 30 {
+            assert!(chat.status_line_area().height >= 4);
+        } else {
+            assert_eq!(chat.status_line_area().height, 1);
+        }
+    }
+}
