@@ -18,7 +18,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 25
     steps:
-      - name: Verify Developer ID B57D8PP775 leaf 01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15 binary 520f270ed9b1c870faea2409b9225479abf0359558c2cdff091f529ce44f309c
+      - name: Verify Developer ID B57D8PP775 leaf 01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15 binary 81196e67be6cdd4ed16eeae4c77b97cdfbda9abb3e1a67a5e18e10e13c8ddf3c
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -26,13 +26,13 @@ jobs:
           set -euo pipefail
           test "$(uname -m)" = arm64
           test "$GITHUB_REF_PROTECTED" = true
-          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/guard.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > guard.py
-          echo "6eb0ad0c6a05e3faa95c52284f76cc544caabf558de9b91d15d4e1934a715ff0  guard.py" | shasum -a 256 -c -
-          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/inventory.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > inventory.py
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/guard.py?ref=0d847acd56dfa22e6da83b328f0a78ae056b3dcd' > guard.py
+          echo "c16b9b20173f93716ce51bcc6ef1273080836521624095499a02b73b93a4a6e6  guard.py" | shasum -a 256 -c -
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/inventory.py?ref=0d847acd56dfa22e6da83b328f0a78ae056b3dcd' > inventory.py
           echo "bc5e2ca8ada188c7644cce167bcf74828a76bba7fc994cd15eb607ea694349cc  inventory.py" | shasum -a 256 -c -
-          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/test-helpers.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > test-helpers.py
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/test-helpers.py?ref=0d847acd56dfa22e6da83b328f0a78ae056b3dcd' > test-helpers.py
           echo "8afb9c47ea2a0912dd361584fa1e81f1917f90253eb761776c361c4ed34050d1  test-helpers.py" | shasum -a 256 -c -
-          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/test-package.py?ref=35eda7604278ee5f93f0eb2ca378f57ecb655434' > test-package.py
+          gh api -H 'Accept: application/vnd.github.raw+json' 'repos/WindowsMEMZ/codex/contents/.github/signing/test-package.py?ref=0d847acd56dfa22e6da83b328f0a78ae056b3dcd' > test-package.py
           echo "b0461354710af5df8fa5233d480ed6dd16618b7d06d0d78423eda8aecf6b79e0  test-package.py" | shasum -a 256 -c -
           python3 -I -B - <<'PY'
           import json
@@ -45,7 +45,7 @@ jobs:
           g=runpy.run_path("guard.py")
           I=g["inventory"]
           get=g["api"]
-          pins={'candidate': 'c1f7098cf11f226186705d1f04d70ad482ff5003', 'signer': '35eda7604278ee5f93f0eb2ca378f57ecb655434', 'run': 52542839631, 'sign_job': 162564999560, 'artifact': 18153133240, 'zip': 'b88062e58ab0a423c7260b7232d07732ed2d6527dfe95bf77c1e000627d15ab8', 'sums': 'e6df1eb6da19f015c05ed105e50a530e66c1bc9a797c261be46476b78ee46aec', 'binary': '520f270ed9b1c870faea2409b9225479abf0359558c2cdff091f529ce44f309c', 'helpers': {'bin/codex-code-mode-host': '0009e8a7129ec7289f5b5a53a3226322d3fa4c19d7b02d8de07e137dd01b5949', 'bin/codex-exec-server': 'b2a3900556e1fabd6db2d56145b99302504d43e958a42447200ee6e287adae16', 'codex-resources/voice/bin/codex-voice-host': '12f85e2f806b70f4a24cbd689f317e45a3a903d0b2c5fe3813c559b3dedbdaa3'}, 'team': 'B57D8PP775', 'leaf_sha256': '01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15', 'version': '0.180.0-wmemz.4'}
+          pins={'candidate': '5f43f428fed99065924384d65c66710df9178287', 'signer': '0d847acd56dfa22e6da83b328f0a78ae056b3dcd', 'run': 52596094000, 'sign_job': 162749816870, 'artifact': 18176538500, 'zip': 'e14d50e86075190729298b592633d680ff428ba8de0842f7a938b9066ce9de37', 'sums': 'ac4bbaaf956ead889b3cf230d6f1fc1d1237695c41f2e58154ae0b9b42f4b97c', 'binary': '81196e67be6cdd4ed16eeae4c77b97cdfbda9abb3e1a67a5e18e10e13c8ddf3c', 'helpers': {'bin/codex-code-mode-host': '95b630a7c81dd7ec1d7157811ea16cc2e154e7362e338973ab4ebbe76141a423', 'bin/codex-exec-server': 'd0b271d172ebcd003d6ed87c41620b65f61368ae0e8b58aa408204b0d5db9c64', 'codex-resources/voice/bin/codex-voice-host': '95cd39f6c3ee01ce131206a696aa6af311ab5947a9d30080a0155c32065804c4'}, 'team': 'B57D8PP775', 'leaf_sha256': '01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15', 'version': '0.180.0-wmemz.5'}
           rid=pins["run"]
           path=f"actions/runs/{rid}/attempts/1"
           run=get(path)
@@ -80,8 +80,8 @@ jobs:
       - name: Exercise the signed CLI without signing credentials
         shell: bash
         env:
-          VERSION: 0.180.0-wmemz.4
-          SOURCE: c1f7098cf11f226186705d1f04d70ad482ff5003
+          VERSION: 0.180.0-wmemz.5
+          SOURCE: 5f43f428fed99065924384d65c66710df9178287
         run: |
           set -euo pipefail
           cli="$PWD/payload/codex-aarch64-apple-darwin"
@@ -95,7 +95,7 @@ jobs:
           for file in test-patched-cli.py test-fork-update.py; do
             curl -qfsS --retry 3 -o "$file" "https://raw.githubusercontent.com/WindowsMEMZ/codex/$SOURCE/scripts/$file"
           done
-          echo "89bf784a86201ac37f1842a4faf504619a7198595b8b4c28d54189fd515f376b  test-patched-cli.py" | shasum -a 256 -c -
+          echo "799f0f19256143e22a9769cae0290473e794c662b7b36344696946d83179d584  test-patched-cli.py" | shasum -a 256 -c -
           echo "fefb541dd5db96eb07b5eaceed8821e5d6d5eed2e13675f4d5e49bbea257b386  test-fork-update.py" | shasum -a 256 -c -
           python3 -I -B test-fork-update.py "$cli" "$VERSION"
           python3 -I -B test-patched-cli.py "$cli" --status --term xterm
