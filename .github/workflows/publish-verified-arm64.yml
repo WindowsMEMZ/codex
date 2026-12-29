@@ -6,7 +6,7 @@ on:
 
 permissions:
   actions: read
-  contents: write
+  contents: read  # Only verification for this release. Publishing requires contents: write.
 
 concurrency:
   group: publish-verified-arm64
@@ -38,8 +38,8 @@ jobs:
           tag = "rust-v" + pins["version"]
           sha = pins["candidate"]
           run_id, attempt, artifact_id = pins["run"], 1, pins["artifact"]
-          draft_id = None
-          verify_only = False
+          draft_id = 502349165
+          verify_only = True
           notes = "Unofficial WindowsMEMZ Codex CLI for Apple Silicon macOS. Based on [OpenAI rust-v0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) at `cc8ab2ea5654c15673ca3095fee461c88429a0c3`, with [the previous fork hotfix](https://github.com/WindowsMEMZ/codex/releases/tag/rust-v0.180.0-wmemz.2) at `c25132782d02784d652881eca40b8d4079e58b57`. Tested CLI source [1d7582504c5f81af3614dc2552235045be88866a](https://github.com/WindowsMEMZ/codex/commit/1d7582504c5f81af3614dc2552235045be88866a).\n\n### What's new\n\n- Inline scrollback now wraps the status line to the available width. Long paths, styled text and multiline providers retain their own rows above shortcuts. The draft and physical terminal height still take precedence.\n- Select `output-speed` in `/statusline` or append it to the existing `tui.status_line` list. The built-in footer can show `≈42.3 tok/s` while the model streams visible text. A local o200k_base tokenizer estimates the rate over a short sliding window. Hidden reasoning, tool output and initial waiting time are excluded. This is an estimate, unsuitable for billing.\n- Developer ID Application signature with identifier `com.windowsmemz.codex`, Team ID `B57D8PP775`, hardened runtime and secure timestamp. The public leaf certificate SHA-256 is `01d7092f1374ce53db73a91ce42f7e0bac95d2b820f235de5075ddf9a47c7f15`. This release has not been notarized. Gatekeeper checks still apply and Keychain may ask for access on first use or after a signing identity change.\n\nThe fork's update channel, iTerm2 previews, effort and Fast changes during a turn and same-session `/continue` after Esc remain available.\n\n### Upgrade\n\nFrom the WindowsMEMZ Tap version `0.180.0-wmemz.2`, run `codex update` once the [Tap](https://github.com/WindowsMEMZ/homebrew-tap) lists this release. Earlier versions can use the fully qualified Homebrew command.\n\n```sh\nbrew update\nbrew upgrade --cask WindowsMEMZ/tap/codex\ncodex --version\n```\n\nExpect `codex-cli 0.180.0-wmemz.3`. New users can run `brew install --cask WindowsMEMZ/tap/codex`. See [installation and migration](https://github.com/WindowsMEMZ/homebrew-tap#readme).\n\n### Verification\n\n[Native arm64 build](https://github.com/WindowsMEMZ/codex/actions/runs/52492094387/attempts/3) and [isolated signing](https://github.com/WindowsMEMZ/codex/actions/runs/52512461309/job/162461483089) and [clean-host tests](https://github.com/WindowsMEMZ/codex/actions/runs/52515505783/attempts/2). The original downstream test job could not acquire a Mac. The separate clean-host run verified the exact same signed artifact without re-signing. Checked the signature, designated requirement and digests separately from the build. The signed CLI passed version, help, manual update guidance and loopback PTY tests covering status, interruption, model settings and image protocol output. No live model, personal Mac Keychain or GUI terminal rendering test was performed for this artifact.\n\n| File | SHA-256 |\n| --- | --- |\n| `codex-aarch64-apple-darwin.zip` | `781f903819f271baffe45b2dabc05b3e4136fb503f3139ddafbcedbb8e41bfe9` |\n| `codex-aarch64-apple-darwin` inside the ZIP | `ed67c8f2d1042488ebfc6dea909160b51682fbdea1616848fbbd8f6f5faa3b34` |"
           notes_hash = hashlib.sha256(notes.encode()).hexdigest()
           zip_hash = pins["zip"]
