@@ -108,16 +108,24 @@ In `/statusline`, select `output-speed`, or append it to the existing
 status_line = ["model-with-reasoning", "current-dir", "context-used", "output-speed"]
 ```
 
-The built-in footer can show `≈42.3 tok/s` during live assistant text and
-plan streaming. External providers own their own output. The app server
-sends text deltas without live token counts. A local o200k_base tokenizer
-estimates visible tokens over the last three seconds, bounded by 512 chunks
-and 8 KiB. It excludes the initial wait, first chunk, tools and hidden
-reasoning. Chunk boundaries, network buffering and model tokenizers can
-affect the estimate. This value cannot be used for billing. A sample needs
-at least 200 ms between arrivals. Very short responses and oversized
-chunks may show no value. The rate resets at item boundaries, on interruption
-and after 1.5 seconds without output. No text goes to a tokenizer service.
+As of `0.180.0-wmemz.5`, the built-in item stays present during the turn,
+including thinking and tool waits. It shows `— tok/s` until a sample is
+available, `≈42.3 tok/s` for recent visible assistant or plan output and
+`last ≈42.3 tok/s` when retaining the previous estimate. After 1.5 seconds
+without output or at an item, approval or tool boundary, the timing window
+closes. The next sample starts from its own first arrival, excluding time
+spent waiting. The retained value expires on model change, interruption
+or turn end. The item hides when idle. External providers own their own
+output. A modal dialog may temporarily cover the footer.
+
+The app server sends text deltas without live token counts. Completion
+usage can include hidden reasoning and has no matching generation interval.
+A local o200k_base tokenizer estimates visible tokens over the last three
+seconds, bounded by 512 chunks and 8 KiB. It excludes the initial wait,
+first chunk, tools and reasoning. A sample needs at least 200 ms between
+arrivals. Very short responses and oversized chunks may yield no sample.
+Chunk boundaries, network buffering and model tokenizers affect estimates.
+Do not use this value for billing. No text goes to a tokenizer service.
 
 ## Apple Silicon runtime package
 
@@ -149,9 +157,9 @@ is never a release asset.
 
 ## Update and verify
 
-Start the next stable release with `previous=rust-v0.180.0-wmemz.4`.
-This status and signing hotfix starts at the previous release
-`c25132782d02784d652881eca40b8d4079e58b57`. Keep tags and assets immutable.
+Start the next stable release with `previous=rust-v0.180.0-wmemz.5`.
+This output speed hotfix starts at the previous release
+`c1f7098cf11f226186705d1f04d70ad482ff5003`. Keep tags and assets immutable.
 Use the original upstream tag for the next stable and set `VERSION` in
 `codex-rs/tui/src/fork_updates.rs` back to `env!("CARGO_PKG_VERSION")`.
 Only a separate hotfix for that stable base should add a new numeric suffix.
