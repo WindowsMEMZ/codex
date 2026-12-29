@@ -186,12 +186,18 @@ def check_details(details, dr, team):
         f"certificate leaf[subject.OU] = {team}"}, "designated requirement")
 
 
-def verify_signature(exe, team):
+def verify_signature(exe, team, leaf_sha256):
     requirement = (f'identifier "{IDENTIFIER}" and anchor apple generic '
                    'and certificate 1[field.1.2.840.113635.100.6.2.6] exists '
                    'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists '
                    f'and certificate leaf[subject.OU] = "{team}"')
     system(CODESIGN, "--verify", "--strict", "-R=" + requirement, exe)
+    # Recheck the exact public leaf embedded in the signed code, independently
+    # of the keychain selector. This is also run on the clean regression host.
+    with tempfile.TemporaryDirectory() as tmp:
+        prefix = Path(tmp) / "chain"
+        system(CODESIGN, "--display", "--extract-certificates=" + str(prefix), exe)
+        require(digest(Path(tmp) / "chain0") == leaf_sha256, "signed leaf fingerprint")
     check_details(system(CODESIGN, "-dv", "--verbose=4", exe),
                   system(CODESIGN, "-d", "-r-", exe), team)
 
@@ -242,6 +248,8 @@ def main():
     p = json.loads(Path("request.json").read_text())
     valid_request(p)
     require(os.environ["GITHUB_REPOSITORY"] == REPO and os.environ["GITHUB_REF"] == REF
+            and os.environ["GITHUB_ACTOR_ID"] == "45706356"
+            and os.environ["GITHUB_TRIGGERING_ACTOR"] == "WindowsMEMZ"
             and os.environ["GITHUB_EVENT_NAME"] == "push" and platform.machine() == "arm64"
             and sys.platform == "darwin", "runner context")
     folder = Path("payload")
@@ -258,7 +266,7 @@ def main():
         import_and_sign(exe, p, encoded, password, Path.cwd())
     elif action == "verify":
         require(p["mode"] == "sign", "signing disabled")
-        verify_signature(exe, p["team"])
+        verify_signature(exe, p["team"], p["leaf_sha256"])
         result = digest(exe)
         require(result != p["binary_sha256"], "unchanged signature")
         exe.chmod(0o755)
@@ -272,13 +280,15 @@ def main():
         sha = os.environ["GITHUB_SHA"]
         expected = os.environ["SIGNED_ZIP"].removeprefix("sha256:")
         binary = os.environ["SIGNED_BINARY"]
-        require(origin["id"] == int(os.environ["GITHUB_RUN_ID"]) and origin["head_sha"] == sha
+        require(signed["id"] == int(os.environ["SIGNED_ID"])
+                and origin["head_branch"] == REF.removeprefix("refs/heads/")
+                and origin["id"] == int(os.environ["GITHUB_RUN_ID"]) and origin["head_sha"] == sha
                 and origin["head_repository_id"] == origin["repository_id"] == REPO_ID
                 and signed["name"] == "signed-arm64-" + p["head"]
                 and signed["digest"] == "sha256:" + expected and not signed["expired"], "signed artifact")
         folder.mkdir(mode=0o700)
         exe = fetch(signed, folder, expected, binary)
-        verify_signature(exe, p["team"])
+        verify_signature(exe, p["team"], p["leaf_sha256"])
         exe.chmod(0o755)
         print("Signed artifact", signed["id"], "ZIP SHA256", expected, "binary SHA256", binary)
     else:

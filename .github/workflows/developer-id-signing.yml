@@ -18,6 +18,7 @@ jobs:
   inspect:
     if: >-
       github.repository == 'WindowsMEMZ/codex' && github.repository_id == '1513835207' &&
+      github.actor_id == '45706356' && github.triggering_actor == 'WindowsMEMZ' &&
       github.event_name == 'push' && !github.event.deleted && !github.event.forced &&
       github.ref == 'refs/heads/release-helper/signing' &&
       github.workflow_ref == 'WindowsMEMZ/codex/.github/workflows/developer-id-signing.yml@refs/heads/release-helper/signing' &&
@@ -43,7 +44,7 @@ jobs:
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/WindowsMEMZ/codex/contents/.github/signing/$file?ref=$GITHUB_SHA" > "$file"
           done
-          echo "2729e4ad1e34cdd92f966dd8274681d18908b1ba49b9ae417086081d97443708  guard.py" | shasum -a 256 -c -
+          echo "479808fc2f487b2e6588e660425892879b13a5ed78f8164629832594cf8f5aa7  guard.py" | shasum -a 256 -c -
       - name: Exercise acceptance, rejection and temporary keychain cleanup without credentials
         shell: bash
         env:
@@ -52,7 +53,7 @@ jobs:
           set -euo pipefail
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/WindowsMEMZ/codex/contents/.github/signing/test_guard.py?ref=$GITHUB_SHA" > test_guard.py
-          echo "0d6953ef931820047274a99c10d6e2015d754cf01d71a7c6758201b8dc40f4a9  test_guard.py" | shasum -a 256 -c -
+          echo "3ef6db6b941e7131b68c0905962c92e1cf6791a0acdaaf5cdcdd8797151377e0  test_guard.py" | shasum -a 256 -c -
           unset GH_TOKEN
           python3 -I -B test_guard.py
       - name: Check exact successful build, branch, version guard, ZIP, Mach-O and ad hoc signature

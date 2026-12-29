@@ -117,6 +117,18 @@ class Checks(unittest.TestCase):
             with self.assertRaises(guard.Rejected):
                 guard.check_details(details, rule.replace(bad, "other"), TEAM)
 
+    def test_signed_leaf_checked_on_clean_runner(self):
+        def display(*argv):
+            if argv[1] == "--display":
+                prefix = argv[2].removeprefix("--extract-certificates=")
+                Path(prefix + "0").write_bytes(b"public-leaf-fixture")
+            return ""
+        with patch.object(guard, "system", display), patch.object(guard, "check_details") as details:
+            guard.verify_signature("inert", TEAM, hashlib.sha256(b"public-leaf-fixture").hexdigest())
+            details.assert_called_once()
+            with self.assertRaisesRegex(guard.Rejected, "signed leaf fingerprint"):
+                guard.verify_signature("inert", TEAM, "0" * 64)
+
     def test_isolated_keychain_cleanup_and_arguments(self):
         for fail in (None, "import", "set-key-partition-list", "--force"):
             calls = []
