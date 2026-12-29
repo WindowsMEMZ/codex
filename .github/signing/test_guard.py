@@ -31,7 +31,7 @@ class Checks(unittest.TestCase):
                            ("binary_sha256", "0" * 63), ("zip_sha256", "d" * 65)]:
             with self.subTest(field=field), self.assertRaises(guard.Rejected):
                 guard.valid_request(dict(P, **{field: bad}))
-        fake = dict(P, mode="sign", team=TEAM, leaf_sha256=LEAF, version="1.2.3")
+        fake = dict(P, mode="sign", team=TEAM, leaf_sha256=LEAF, version="1.2.3", binary_sha256="d"*64)
         guard.valid_request(fake)
         guard.valid_request(dict(fake, mode="audit", team=None, leaf_sha256=None,
                                  binary_sha256="discover"))

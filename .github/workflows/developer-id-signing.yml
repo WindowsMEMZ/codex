@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/WindowsMEMZ/codex/contents/.github/signing/test_guard.py?ref=$GITHUB_SHA" > test_guard.py
-          echo "e3f69076fabc8818b53d74e1448d4dc61df1d1145feeef6dd6da92da4f828fbd  test_guard.py" | shasum -a 256 -c -
+          echo "fe202aa0ac38d944abb7aa67587209dc856530375ee5a7763b3f2cc809badac2  test_guard.py" | shasum -a 256 -c -
           unset GH_TOKEN
           python3 -I -B test_guard.py
       - name: Check exact successful build, branch, version guard, ZIP and Mach-O
